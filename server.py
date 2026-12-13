@@ -9,7 +9,8 @@ from bs4 import BeautifulSoup
 from ddgs import DDGS
 from mcp.server.fastmcp import FastMCP
 
-mcp = FastMCP("Universal MCP Assistant", stateless_http=True)
+# Alice's direct custom MCP plugin currently expects legacy SSE at /sse.
+mcp = FastMCP("Universal MCP Assistant")
 
 USER_AGENT = "UniversalMCPAssistant/0.1 (+https://github.com/arturkim357-arch/universal-mcp-assistant)"
 MAX_PAGE_BYTES = 1_000_000
@@ -160,7 +161,8 @@ async def health_check(request):
     return JSONResponse({"status": "ok"})
 
 
-app = mcp.streamable_http_app()
+# Exposes the SSE endpoint at /sse for direct Alice plugin connections.
+app = mcp.sse_app()
 
 if __name__ == "__main__":
     import uvicorn
