@@ -154,6 +154,12 @@ def extract_key_points(text: str, max_points: int = 7) -> str:
     return "\n".join(f"• {p[:700]}" for p in paragraphs[:limit])
 
 
+@mcp.custom_route("/health", methods=["GET"])
+async def health_check(request):
+    from starlette.responses import JSONResponse
+    return JSONResponse({"status": "ok"})
+
+
 app = mcp.streamable_http_app()
 
 if __name__ == "__main__":
