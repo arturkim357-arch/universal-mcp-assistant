@@ -159,7 +159,8 @@ def _audit_one(record, index):
             })
 
     if pubmed and pubmed.get("found") and crossref and crossref.get("found"):
-        ptitle, ctitle = _norm(pubmed.get("title")), _norm(crossref.get("title"))
+       ptitle = _norm(pubmed.get("title")).rstrip(" .,:;!?")
+ctitle = _norm(crossref.get("title")).rstrip(" .,:;!?")
         if ptitle and ctitle and ptitle != ctitle:
             findings.append({
                 "severity": "warning", "code": "pubmed_crossref_title_mismatch",
