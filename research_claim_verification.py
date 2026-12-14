@@ -107,7 +107,7 @@ def _audit_one(record, index):
         "record_id": rid,
         "identity": {},
         "evidence": {},
-        "manual_semantic_review_required": True,
+  "manual_semantic_review_required": True,
     }
 
     pmid = str(record.get("pmid") or "").strip()
@@ -158,9 +158,9 @@ def _audit_one(record, index):
                 "message": "В записи PubMed DOI не указан; соответствие PMID и DOI не подтверждено."
             })
 
-    if pubmed and pubmed.get("found") and crossref and crossref.get("found"):
-       ptitle = _norm(pubmed.get("title")).rstrip(" .,:;!?")
-ctitle = _norm(crossref.get("title")).rstrip(" .,:;!?")
+       if pubmed and pubmed.get("found") and crossref and crossref.get("found"):
+        ptitle = _norm(pubmed.get("title")).rstrip(" .,:;!?")
+        ctitle = _norm(crossref.get("title")).rstrip(" .,:;!?")
         if ptitle and ctitle and ptitle != ctitle:
             findings.append({
                 "severity": "warning", "code": "pubmed_crossref_title_mismatch",
@@ -273,7 +273,9 @@ def register_claim_verification_tools(mcp):
                 "records_received": len(records),
                 "records_with_pubmed_lookup": sum(bool(str(x.get("pmid") or "").strip()) for x in records),
                 "records_with_crossref_lookup": sum(bool(str(x.get("doi") or "").strip()) for x in records),
-                "manual_semantic_review_required": len(records),
+              "manual_semantic_review_required": sum(
+    bool(item.get("manual_semantic_review_required", True)) for item in checked
+),
                 "identity_and_quote_findings": total_findings,
                 "numeric_audit_findings": numeric_audit.get("findings_total"),
             },
