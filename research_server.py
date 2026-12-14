@@ -21,6 +21,10 @@ from research_workspace import register_research_workspace_tools
 
 register_research_workspace_tools(mcp)
 
+from pubmed_search import register_pubmed_tools
+
+register_pubmed_tools(mcp)
+
 app = mcp.streamable_http_app()
 
 if __name__ == "__main__":
