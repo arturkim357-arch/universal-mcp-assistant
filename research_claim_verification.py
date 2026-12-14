@@ -18,18 +18,18 @@ UA = "ScientificResearchMCP/1.1 (claim verification)"
 
 def _norm(value):
     value = unicodedata.normalize("NFKC", str(value or ""))
-    return re.sub(r"\\s+", " ", value).strip().casefold()
+    return re.sub(r"\s+", " ", value).strip().casefold()
 
 
 def _clean_doi(value):
     value = str(value or "").strip()
-    value = re.sub(r"^https?://(dx\\.)?doi\\.org/", "", value, flags=re.I)
-    value = re.sub(r"^doi:\\s*", "", value, flags=re.I)
+    value = re.sub(r"^https?://(dx\.)?doi\.org/", "", value, flags=re.I)
+    value = re.sub(r"^doi:\s*", "", value, flags=re.I)
     return value.strip()
 
 
 def _fetch_pubmed(pmid):
-    if not re.fullmatch(r"\\d{1,9}", str(pmid or "")):
+    if not re.fullmatch(r"\d{1,9}", str(pmid or "")):
         return {"found": False, "error": "invalid_pmid_format"}
     response = requests.get(
         NCBI + "efetch.fcgi",
@@ -69,7 +69,7 @@ def _fetch_pubmed(pmid):
         "title": title,
         "doi": doi,
         "journal": journal,
-        "abstract": "\\n".join(abstract_parts),
+        "abstract": "\n".join(abstract_parts),
         "pubmed_url": "https://pubmed.ncbi.nlm.nih.gov/" + str(pmid) + "/",
         "source": "PubMed / NCBI E-utilities",
     }
@@ -77,7 +77,7 @@ def _fetch_pubmed(pmid):
 
 def _fetch_crossref(doi):
     doi = _clean_doi(doi)
-    if not re.fullmatch(r"10\\.\\d{4,9}/\\S+", doi):
+    if not re.fullmatch(r"10\.\d{4,9}/\S+", doi):
         return {"found": False, "error": "invalid_doi_format", "doi": doi}
     response = requests.get(
         "https://api.crossref.org/works/" + requests.utils.quote(doi, safe="/"),
