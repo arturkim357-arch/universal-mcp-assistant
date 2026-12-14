@@ -180,12 +180,29 @@ PUBLIC_BASE_URL = os.environ.get(
 
 
 @mcp.tool()
-def create_presentation(title: str, slides_json: str) -> str:
-    """Создаёт презентацию PowerPoint. slides_json — JSON-массив с объектами {heading: string, bullets: string[]}."""
+def create_presentation(
+    title: str,
+    slides_json: str,
+    design: str = "midnight",
+    subtitle: str = "",
+) -> str:
+    """Создаёт профессиональную презентацию PowerPoint 16:9 с продуманной арт-дирекцией.
+    slides_json — JSON-массив с объектами слайдов. Поддерживаемые поля:
+    heading, type (cover|statement|cards|split|process|timeline|quote|stats|comparison|section|bullets|closing),
+    bullets (список строк), subtitle, kicker, image_url, quote, author, stats (список {value,label}),
+    columns (список {title,text}), steps (список строк), left_title, right_title, left, right.
+    Дизайн: midnight, clinical, editorial, minimal, vibrant, dark.
+    Важно: сначала продумайте драматургию и визуальный ритм; не делайте все слайды одинаковыми.
+    Один слайд — одна главная мысль. Короткий текст, крупная типографика, разнообразные композиции.
+    """
     try:
+        import json
+        from io import BytesIO
+        from urllib.parse import urlparse
         from pptx import Presentation
         from pptx.dml.color import RGBColor
-        from pptx.enum.text import PP_ALIGN
+        from pptx.enum.shapes import MSO_SHAPE
+        from pptx.enum.text import PP_ALIGN, MSO_ANCHOR
         from pptx.util import Inches, Pt
 
         if not title.strip():
@@ -193,91 +210,213 @@ def create_presentation(title: str, slides_json: str) -> str:
         slides_data = json.loads(slides_json)
         if not isinstance(slides_data, list) or not slides_data:
             return "Передайте непустой JSON-массив с содержимым слайдов."
-        if len(slides_data) > 20:
-            return "За один раз можно создать не более 20 содержательных слайдов."
+        if len(slides_data) > 24:
+            return "За один раз можно создать не более 24 содержательных слайдов."
+
+        palettes = {
+            "midnight": {"bg":"101827","panel":"1B2940","accent":"62D6C7","accent2":"8DA8FF","text":"F4F7FC","muted":"AAB7CA","white":"FFFFFF"},
+            "clinical": {"bg":"F3F7FA","panel":"FFFFFF","accent":"087E8B","accent2":"65A9C0","text":"173042","muted":"607789","white":"FFFFFF"},
+            "editorial": {"bg":"F4F0E9","panel":"E8E0D4","accent":"B34C35","accent2":"283D3B","text":"222421","muted":"77766F","white":"FFFFFF"},
+            "minimal": {"bg":"FAFAF8","panel":"F0F0EC","accent":"252525","accent2":"8A8A83","text":"202020","muted":"777777","white":"FFFFFF"},
+            "vibrant": {"bg":"17152E","panel":"28234A","accent":"FF6B6B","accent2":"FFD166","text":"FFFFFF","muted":"C4C1DC","white":"FFFFFF"},
+            "dark": {"bg":"111315","panel":"22272B","accent":"C2F970","accent2":"77B7FF","text":"F5F7F7","muted":"A8B0B3","white":"FFFFFF"},
+        }
+        p = palettes.get(design.strip().lower(), palettes["midnight"])
+        def rgb(hex_value):
+            return RGBColor.from_string(hex_value)
+        def add_text(slide, text, x, y, w, h, size=20, color=None, bold=False,
+                     font="Aptos", align=PP_ALIGN.LEFT, valign=MSO_ANCHOR.MIDDLE,
+                     margin=0.04, italic=False):
+            shape = slide.shapes.add_textbox(Inches(x), Inches(y), Inches(w), Inches(h))
+            tf = shape.text_frame
+            tf.clear()
+            tf.word_wrap = True
+            tf.margin_left = Inches(margin); tf.margin_right = Inches(margin)
+            tf.margin_top = Inches(margin); tf.margin_bottom = Inches(margin)
+            tf.vertical_anchor = valign
+            para = tf.paragraphs[0]
+            para.text = str(text)
+            para.alignment = align
+            para.font.name = font
+            para.font.size = Pt(size)
+            para.font.bold = bold
+            para.font.italic = italic
+            para.font.color.rgb = rgb(color or p["text"])
+            return shape
+        def rect(slide, x, y, w, h, fill, radius=False, line=None):
+            shape = slide.shapes.add_shape(
+                MSO_SHAPE.ROUNDED_RECTANGLE if radius else MSO_SHAPE.RECTANGLE,
+                Inches(x), Inches(y), Inches(w), Inches(h))
+            shape.fill.solid(); shape.fill.fore_color.rgb = rgb(fill)
+            if line:
+                shape.line.color.rgb = rgb(line)
+            else:
+                shape.line.fill.background()
+            if radius:
+                try: shape.adjustments[0] = 0.08
+                except Exception: pass
+            return shape
+        def base_slide():
+            slide = prs.slides.add_slide(prs.slide_layouts[6])
+            slide.background.fill.solid()
+            slide.background.fill.fore_color.rgb = rgb(p["bg"])
+            return slide
+        def add_footer(slide, number):
+            add_text(slide, f"{number:02d}", 12.35, 7.08, .45, .2, 9, p["muted"], align=PP_ALIGN.RIGHT)
+            rect(slide, .55, 7.18, 11.55, .012, p["panel"])
+        def heading(slide, text, kicker=""):
+            if kicker:
+                add_text(slide, kicker.upper(), .72, .38, 10.8, .28, 9, p["accent"], True)
+            add_text(slide, text, .68, .78, 11.9, .8, 27, p["text"], True, "Aptos Display")
+        def add_bullets(slide, bullets, x=.9, y=2.0, w=11.2, h=4.5, size=19):
+            items = bullets[:6]
+            if not items: return
+            row_h = min(.78, h / len(items))
+            for i, item in enumerate(items):
+                yy = y + i * row_h
+                rect(slide, x, yy + .18, .10, .10, p["accent"], radius=True)
+                add_text(slide, item, x + .27, yy, w - .3, row_h - .03, size, p["text"])
+        def add_image(slide, url, x, y, w, h):
+            if not url: return False
+            try:
+                parsed = urlparse(str(url))
+                if parsed.scheme not in ("https", "http") or not parsed.hostname:
+                    return False
+                response = requests.get(str(url), timeout=12, stream=True,
+                                        headers={"User-Agent": USER_AGENT})
+                response.raise_for_status()
+                content_type = response.headers.get("content-type", "").lower()
+                if not content_type.startswith("image/"):
+                    return False
+                data = response.content
+                if len(data) > 8_000_000: return False
+                slide.shapes.add_picture(BytesIO(data), Inches(x), Inches(y),
+                                         width=Inches(w), height=Inches(h))
+                return True
+            except Exception:
+                return False
 
         prs = Presentation()
         prs.slide_width = Inches(13.333)
         prs.slide_height = Inches(7.5)
-        blank = prs.slide_layouts[6]
 
-        # Титульный слайд
-        cover = prs.slides.add_slide(blank)
-        bg = cover.background.fill
-        bg.solid()
-        bg.fore_color.rgb = RGBColor(20, 42, 75)
-        title_box = cover.shapes.add_textbox(
-            Inches(0.9), Inches(2.1), Inches(11.5), Inches(2.0)
-        )
-        tf = title_box.text_frame
-        tf.word_wrap = True
-        p = tf.paragraphs[0]
-        p.text = title.strip()
-        p.alignment = PP_ALIGN.CENTER
-        p.font.name = "Aptos Display"
-        p.font.size = Pt(34)
-        p.font.bold = True
-        p.font.color.rgb = RGBColor(255, 255, 255)
+        # Cover with a strong editorial composition.
+        cover = base_slide()
+        rect(cover, 9.15, 0, 4.18, 7.5, p["panel"])
+        rect(cover, 9.55, .72, 2.85, .10, p["accent"])
+        add_text(cover, "PRESENTATION / " + design.upper(), .78, .62, 7.8, .3, 10, p["accent"], True)
+        add_text(cover, title.strip(), .78, 1.65, 7.8, 2.65, 37, p["text"], True, "Aptos Display")
+        if subtitle:
+            add_text(cover, subtitle, .82, 4.48, 7.3, 1.05, 17, p["muted"])
+        add_text(cover, "INSIGHT  •  STRUCTURE  •  DESIGN", .82, 6.55, 7.6, .3, 9, p["muted"], True)
+        # Abstract geometric motif, no stock-template clipart.
+        for i, (x, y, d, col) in enumerate([(9.75,1.55,1.45,p["accent"]),(11.05,2.55,1.0,p["accent2"]),(10.05,3.55,.62,p["text"]),(11.15,4.35,1.45,p["accent"])]):
+            circ = cover.shapes.add_shape(MSO_SHAPE.OVAL, Inches(x), Inches(y), Inches(d), Inches(d))
+            circ.fill.solid(); circ.fill.fore_color.rgb = rgb(col); circ.line.fill.background()
+        add_footer(cover, 1)
 
-        for index, item in enumerate(slides_data, 1):
+        for index, item in enumerate(slides_data, 2):
             if not isinstance(item, dict):
-                return f"Слайд {index}: ожидается объект с heading и bullets."
-            heading = str(item.get("heading", "")).strip()
-            bullets = item.get("bullets", [])
-            if not heading:
-                return f"Слайд {index}: не задан заголовок."
-            if not isinstance(bullets, list):
-                return f"Слайд {index}: bullets должен быть списком строк."
-            slide = prs.slides.add_slide(blank)
-            background = slide.background.fill
-            background.solid()
-            background.fore_color.rgb = RGBColor(248, 250, 253)
-
-            band = slide.shapes.add_shape(
-                1, Inches(0), Inches(0), Inches(13.333), Inches(0.18)
-            )
-            band.fill.solid()
-            band.fill.fore_color.rgb = RGBColor(36, 104, 170)
-            band.line.fill.background()
-
-            heading_box = slide.shapes.add_textbox(
-                Inches(0.75), Inches(0.55), Inches(11.8), Inches(0.9)
-            )
-            hp = heading_box.text_frame.paragraphs[0]
-            hp.text = heading
-            hp.font.name = "Aptos Display"
-            hp.font.size = Pt(27)
-            hp.font.bold = True
-            hp.font.color.rgb = RGBColor(20, 42, 75)
-
-            body = slide.shapes.add_textbox(
-                Inches(1.0), Inches(1.8), Inches(11.2), Inches(4.9)
-            ).text_frame
-            body.word_wrap = True
-            body.clear()
-            for bullet_index, bullet in enumerate(bullets[:8]):
-                paragraph = body.paragraphs[0] if bullet_index == 0 else body.add_paragraph()
-                paragraph.text = str(bullet)
-                paragraph.level = 0
-                paragraph.font.name = "Aptos"
-                paragraph.font.size = Pt(21)
-                paragraph.font.color.rgb = RGBColor(45, 55, 70)
-                paragraph.space_after = Pt(16)
-
-            footer = slide.shapes.add_textbox(
-                Inches(11.8), Inches(7.05), Inches(0.8), Inches(0.25)
-            )
-            fp = footer.text_frame.paragraphs[0]
-            fp.text = str(index)
-            fp.alignment = PP_ALIGN.RIGHT
-            fp.font.size = Pt(10)
-            fp.font.color.rgb = RGBColor(120, 130, 145)
+                return f"Слайд {index-1}: ожидается объект."
+            title_text = str(item.get("heading", "")).strip()
+            kind = str(item.get("type", "bullets")).lower()
+            if not title_text and kind not in ("quote", "stats", "closing"):
+                return f"Слайд {index-1}: укажите heading."
+            slide = base_slide()
+            kicker = str(item.get("kicker", f"РАЗДЕЛ {index-1:02d}"))
+            if kind == "section":
+                rect(slide, 0, 0, .22, 7.5, p["accent"])
+                add_text(slide, kicker.upper(), .9, 1.55, 10.5, .35, 11, p["accent"], True)
+                add_text(slide, title_text, .86, 2.05, 10.8, 2.0, 36, p["text"], True, "Aptos Display")
+                if item.get("subtitle"): add_text(slide, item["subtitle"], .9, 4.35, 9.5, .8, 18, p["muted"])
+            elif kind == "statement":
+                add_text(slide, kicker.upper(), .9, .8, 10.8, .3, 10, p["accent"], True)
+                add_text(slide, title_text, .85, 1.55, 11.3, 2.5, 34, p["text"], True, "Aptos Display")
+                if item.get("subtitle"): add_text(slide, item["subtitle"], .9, 4.55, 9.7, .85, 18, p["muted"])
+                rect(slide, .9, 5.85, 1.25, .08, p["accent"])
+            elif kind == "cards":
+                heading(slide, title_text, kicker)
+                cols = item.get("columns", [])
+                if not cols:
+                    cols = [{"title":f"КЛЮЧ {i+1}","text":v} for i,v in enumerate(item.get("bullets", [])[:4])]
+                n = min(len(cols), 4)
+                if n:
+                    gap = .22; cw = (11.9 - gap*(n-1))/n
+                    for j, c in enumerate(cols[:n]):
+                        x = .72 + j*(cw+gap)
+                        rect(slide, x, 2.05, cw, 3.95, p["panel"], radius=True)
+                        rect(slide, x+.22, 2.35, .55, .06, p["accent"] if j%2==0 else p["accent2"])
+                        add_text(slide, str(c.get("title","")), x+.22, 2.72, cw-.44, .75, 17, p["text"], True)
+                        add_text(slide, str(c.get("text","")), x+.22, 3.55, cw-.44, 1.9, 13, p["muted"], valign=MSO_ANCHOR.TOP)
+            elif kind == "split":
+                heading(slide, title_text, kicker)
+                left = item.get("left", item.get("bullets", [""])[0] if item.get("bullets") else "")
+                right = item.get("right", item.get("subtitle", ""))
+                rect(slide, .75, 2.05, 5.75, 3.95, p["panel"], radius=True)
+                rect(slide, 6.78, 2.05, 5.75, 3.95, p["panel"], radius=True)
+                add_text(slide, str(item.get("left_title","КОНТЕКСТ")), 1.05, 2.35, 5.1, .4, 11, p["accent"], True)
+                add_text(slide, str(left), 1.05, 2.95, 5.0, 2.4, 19, p["text"], True, valign=MSO_ANCHOR.TOP)
+                add_text(slide, str(item.get("right_title","ВЫВОД")), 7.08, 2.35, 5.1, .4, 11, p["accent2"], True)
+                add_text(slide, str(right), 7.08, 2.95, 5.0, 2.4, 19, p["text"], True, valign=MSO_ANCHOR.TOP)
+            elif kind == "process" or kind == "timeline":
+                heading(slide, title_text, kicker)
+                steps = item.get("steps", item.get("bullets", []))[:6]
+                if steps:
+                    yline = 3.55
+                    rect(slide, 1.05, yline, 11.0, .035, p["panel"])
+                    gap = 11.0 / len(steps)
+                    for j, step in enumerate(steps):
+                        cx = 1.05 + gap*(j+.5)
+                        dot = slide.shapes.add_shape(MSO_SHAPE.OVAL, Inches(cx-.13), Inches(yline-.11), Inches(.26), Inches(.26))
+                        dot.fill.solid(); dot.fill.fore_color.rgb = rgb(p["accent"] if j%2==0 else p["accent2"]); dot.line.fill.background()
+                        add_text(slide, f"{j+1:02d}", cx-.28, 2.55, .56, .35, 11, p["accent"], True, align=PP_ALIGN.CENTER)
+                        add_text(slide, str(step), cx-gap*.43, 3.95, gap*.86, 1.55, 13, p["text"], True, align=PP_ALIGN.CENTER, valign=MSO_ANCHOR.TOP)
+            elif kind == "quote":
+                quote = str(item.get("quote", title_text))
+                add_text(slide, "“", .8, 1.0, 1.1, 1.2, 68, p["accent"], True, "Georgia")
+                add_text(slide, quote, 1.55, 1.75, 10.2, 2.9, 29, p["text"], True, "Aptos Display")
+                if item.get("author"): add_text(slide, str(item["author"]), 1.62, 5.15, 9.7, .45, 13, p["muted"])
+            elif kind == "stats":
+                heading(slide, title_text or "Ключевые показатели", kicker)
+                stats = item.get("stats", [])
+                n = min(len(stats), 4)
+                if n:
+                    gap = .25; cw = (11.9-gap*(n-1))/n
+                    for j, st in enumerate(stats[:n]):
+                        x=.72+j*(cw+gap)
+                        rect(slide,x,2.25,cw,3.2,p["panel"],radius=True)
+                        add_text(slide,str(st.get("value","—")),x+.2,2.8,cw-.4,1.0,32,p["accent"] if j%2==0 else p["accent2"],True,"Aptos Display",align=PP_ALIGN.CENTER)
+                        add_text(slide,str(st.get("label","")),x+.25,4.0,cw-.5,.8,13,p["muted"],align=PP_ALIGN.CENTER)
+            elif kind == "comparison":
+                heading(slide, title_text, kicker)
+                left = item.get("left", ""); right = item.get("right", "")
+                for j,(label,body) in enumerate([(item.get("left_title","ВАРИАНТ А"),left),(item.get("right_title","ВАРИАНТ Б"),right)]):
+                    x=.78+j*6.05
+                    rect(slide,x,2.05,5.75,4.1,p["panel"],radius=True)
+                    add_text(slide,str(label),x+.32,2.38,5.0,.4,12,p["accent"] if j==0 else p["accent2"],True)
+                    add_text(slide,str(body),x+.32,3.0,5.0,2.55,17,p["text"],valign=MSO_ANCHOR.TOP)
+            elif kind == "closing":
+                add_text(slide, "ГЛАВНОЕ", .9, 1.2, 10.5, .3, 10, p["accent"], True)
+                add_text(slide, title_text or "Спасибо за внимание", .85, 2.0, 11.0, 1.5, 37, p["text"], True, "Aptos Display")
+                if item.get("subtitle"): add_text(slide, item["subtitle"], .9, 4.0, 10.0, .9, 18, p["muted"])
+                rect(slide,.9,5.65,1.45,.09,p["accent"])
+            else:
+                heading(slide, title_text, kicker)
+                bullets = item.get("bullets", [])
+                add_bullets(slide, bullets, size=17 if len(bullets)>4 else 19)
+            # Optional photo/illustration area; preserve layout if remote image fails.
+            image_url = item.get("image_url")
+            if image_url and kind not in ("cards","stats","process","timeline","quote","closing"):
+                if add_image(slide, image_url, 8.15, 2.05, 4.35, 3.95):
+                    # Add a subtle accent edge to integrate the image into the layout.
+                    rect(slide, 8.15, 2.05, .07, 3.95, p["accent"])
+            add_footer(slide, index)
 
         filename = f"presentation-{uuid.uuid4().hex[:12]}.pptx"
         output_path = PRESENTATIONS_DIR / filename
         prs.save(str(output_path))
         return (
-            f"Презентация создана ({len(slides_data) + 1} слайдов). "
+            f"Профессиональная презентация создана: {len(slides_data)+1} слайдов, стиль «{design}». "
             f"Скачать: {PUBLIC_BASE_URL}/download/{filename}"
         )
     except json.JSONDecodeError:
