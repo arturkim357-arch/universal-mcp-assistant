@@ -594,6 +594,216 @@ async def download_image(request):
     return FileResponse(str(file_path), media_type="image/jpeg", filename=filename)
 
 
+# Telegram task assistant. Access is restricted to one explicitly allowed Telegram user.
+TELEGRAM_TASKS_PATH = "telegram/tasks.json"
+TELEGRAM_BRANCH = "learning-memory"
+
+
+def _telegram_config():
+    bot_token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
+    allowed_id = os.environ.get("TELEGRAM_ALLOWED_USER_ID", "").strip()
+    if not bot_token or not allowed_id:
+        raise RuntimeError("Добавьте TELEGRAM_BOT_TOKEN и TELEGRAM_ALLOWED_USER_ID в Render Environment.")
+    if not allowed_id.isdigit():
+        raise RuntimeError("TELEGRAM_ALLOWED_USER_ID должен содержать только цифры.")
+    return bot_token, int(allowed_id)
+
+
+def _telegram_headers():
+    token = os.environ.get("GITHUB_TOKEN", "").strip()
+    if not token:
+        raise RuntimeError("Не настроен GITHUB_TOKEN для постоянного хранения задач.")
+    return {
+        "Authorization": f"Bearer {token}",
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+    }
+
+
+def _telegram_read_tasks():
+    repo = os.environ.get("GITHUB_REPOSITORY", "arturkim357-arch/universal-mcp-assistant").strip()
+    url = f"https://api.github.com/repos/{repo}/contents/{TELEGRAM_TASKS_PATH}?ref={TELEGRAM_BRANCH}"
+    response = requests.get(url, headers=_telegram_headers(), timeout=20)
+    if response.status_code == 404:
+        return [], None, repo
+    if response.status_code >= 400:
+        raise RuntimeError(f"Хранилище задач недоступно: GitHub HTTP {response.status_code}. Проверьте права GITHUB_TOKEN.")
+    import base64
+    payload = response.json()
+    raw = base64.b64decode(payload.get("content", "")).decode("utf-8")
+    data = json.loads(raw) if raw.strip() else {"tasks": []}
+    return data.get("tasks", []), payload.get("sha"), repo
+
+
+def _telegram_write_tasks(tasks, sha, repo):
+    import base64
+    url = f"https://api.github.com/repos/{repo}/contents/{TELEGRAM_TASKS_PATH}"
+    body = json.dumps({"tasks": tasks[-300:]}, ensure_ascii=False, indent=2).encode("utf-8")
+    payload = {
+        "message": "Update Telegram task list",
+        "content": base64.b64encode(body).decode("ascii"),
+        "branch": TELEGRAM_BRANCH,
+    }
+    if sha:
+        payload["sha"] = sha
+    response = requests.put(url, headers=_telegram_headers(), json=payload, timeout=20)
+    if response.status_code >= 400:
+        raise RuntimeError(f"Не удалось сохранить задачи: GitHub HTTP {response.status_code}.")
+    return True
+
+
+def _telegram_add_task_text(task_text):
+    task_text = (task_text or "").strip()
+    if not task_text:
+        return "Напишите задачу после команды /task."
+    if len(task_text) > 500:
+        return "Слишком длинная задача: максимум 500 символов."
+    tasks, sha, repo = _telegram_read_tasks()
+    next_id = max([int(t.get("id", 0)) for t in tasks] or [0]) + 1
+    tasks.append({
+        "id": next_id,
+        "text": task_text,
+        "status": "open",
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "completed_at": None,
+    })
+    _telegram_write_tasks(tasks, sha, repo)
+    return f"Задача #{next_id} добавлена."
+
+
+def _telegram_list_tasks_text():
+    tasks, _, _ = _telegram_read_tasks()
+    if not tasks:
+        return "Список задач пуст."
+    lines = []
+    for task in tasks[-40:]:
+        mark = "✓" if task.get("status") == "done" else "○"
+        lines.append(f"{mark} #{task.get('id')}: {task.get('text')}")
+    return "\n".join(lines)
+
+
+def _telegram_complete_task(task_id):
+    tasks, sha, repo = _telegram_read_tasks()
+    for task in tasks:
+        if int(task.get("id", -1)) == int(task_id):
+            if task.get("status") == "done":
+                return f"Задача #{task_id} уже отмечена выполненной."
+            task["status"] = "done"
+            task["completed_at"] = datetime.now(timezone.utc).isoformat()
+            _telegram_write_tasks(tasks, sha, repo)
+            return f"Задача #{task_id} отмечена выполненной."
+    return f"Задача #{task_id} не найдена."
+
+
+def _telegram_send(chat_id, message):
+    token, _ = _telegram_config()
+    response = requests.post(
+        f"https://api.telegram.org/bot{token}/sendMessage",
+        json={"chat_id": chat_id, "text": message[:4000]},
+        timeout=15,
+    )
+    response.raise_for_status()
+    return response.json()
+
+
+@mcp.tool()
+def telegram_setup_webhook() -> str:
+    """Подключает Telegram-бота к MCP-серверу через защищённый webhook."""
+    try:
+        token, _ = _telegram_config()
+        import hashlib
+        secret = hashlib.sha256(token.encode("utf-8")).hexdigest()
+        response = requests.post(
+            f"https://api.telegram.org/bot{token}/setWebhook",
+            json={
+                "url": PUBLIC_BASE_URL.rstrip("/") + "/telegram/webhook",
+                "secret_token": secret,
+                "allowed_updates": ["message"],
+                "drop_pending_updates": True,
+            },
+            timeout=20,
+        )
+        response.raise_for_status()
+        result = response.json()
+        return "Webhook подключён." if result.get("ok") else f"Telegram не подтвердил подключение: {result}"
+    except Exception as exc:
+        return f"Не удалось подключить Telegram: {type(exc).__name__}: {exc}"
+
+
+@mcp.tool()
+def telegram_list_tasks() -> str:
+    """Показывает задачи, сохранённые через Telegram-бота."""
+    try:
+        return _telegram_list_tasks_text()
+    except Exception as exc:
+        return f"Не удалось получить задачи: {type(exc).__name__}: {exc}"
+
+
+@mcp.tool()
+def telegram_add_task(task: str) -> str:
+    """Добавляет задачу в общий список Telegram и Алисы."""
+    try:
+        return _telegram_add_task_text(task)
+    except Exception as exc:
+        return f"Не удалось добавить задачу: {type(exc).__name__}: {exc}"
+
+
+@mcp.tool()
+def telegram_complete_task(task_id: int) -> str:
+    """Отмечает задачу выполненной по её номеру."""
+    try:
+        return _telegram_complete_task(task_id)
+    except Exception as exc:
+        return f"Не удалось завершить задачу: {type(exc).__name__}: {exc}"
+
+
+@mcp.custom_route("/telegram/webhook", methods=["POST"])
+async def telegram_webhook(request):
+    from starlette.responses import JSONResponse
+    try:
+        token, allowed_id = _telegram_config()
+        import hashlib
+        expected = hashlib.sha256(token.encode("utf-8")).hexdigest()
+        supplied = request.headers.get("X-Telegram-Bot-Api-Secret-Token", "")
+        if not supplied or not __import__("hmac").compare_digest(supplied, expected):
+            return JSONResponse({"ok": False}, status_code=403)
+        update = await request.json()
+        message = update.get("message") or {}
+        sender = message.get("from") or {}
+        chat = message.get("chat") or {}
+        text_value = (message.get("text") or "").strip()
+        if int(sender.get("id", 0)) != allowed_id or not chat.get("id"):
+            return JSONResponse({"ok": True})
+        if not text_value:
+            answer = "Пока поддерживаются текстовые команды. Напишите /help."
+        elif text_value.startswith("/start") or text_value.startswith("/help"):
+            answer = (
+                "Управление задачами:\\n"
+                "/task текст задачи — добавить\\n"
+                "/list — показать список\\n"
+                "/done номер — отметить выполненной\\n"
+                "/help — помощь"
+            )
+        elif text_value.startswith("/task"):
+            answer = _telegram_add_task_text(text_value[5:].strip())
+        elif text_value.startswith("/list"):
+            answer = _telegram_list_tasks_text()
+        elif text_value.startswith("/done"):
+            parts = text_value.split(maxsplit=1)
+            if len(parts) != 2 or not parts[1].isdigit():
+                answer = "Формат: /done номер"
+            else:
+                answer = _telegram_complete_task(int(parts[1]))
+        else:
+            answer = "Команда не распознана. Напишите /help."
+        _telegram_send(chat["id"], answer)
+        return JSONResponse({"ok": True})
+    except Exception as exc:
+        # Return 200 to avoid Telegram retry storms; details remain in Render logs.
+        print(f"Telegram webhook error: {type(exc).__name__}: {exc}")
+        return JSONResponse({"ok": True})
+
+
 @mcp.custom_route("/health", methods=["GET"])
 async def health_check(request):
     from starlette.responses import JSONResponse
