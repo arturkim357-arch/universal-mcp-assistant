@@ -43,14 +43,7 @@ USER_AGENT = "UniversalMCPAssistant/0.1 (+https://github.com/arturkim357-arch/un
 MAX_PAGE_BYTES = 1_000_000
 
 
-@mcp.custom_route("/debug/tools", methods=["GET"])
-async def debug_tools(request):
-    from starlette.responses import JSONResponse
-    tools = mcp._tool_manager.list_tools()
-    return JSONResponse({
-        "count": len(tools),
-        "tools": [tool.name for tool in tools]
-    })
+def _validate_public_url(url: str) -> str:
     parsed = urlparse(url)
     if parsed.scheme not in ("http", "https") or not parsed.hostname:
         raise ValueError("Укажите полный публичный URL, начинающийся с http:// или https://")
@@ -66,6 +59,15 @@ async def debug_tools(request):
             raise ValueError("Доступ к локальным и непубличным адресам запрещён")
     return url
 
+
+@mcp.custom_route("/debug/tools", methods=["GET"])
+async def debug_tools(request):
+    from starlette.responses import JSONResponse
+    tools = mcp._tool_manager.list_tools()
+    return JSONResponse({
+        "count": len(tools),
+        "tools": [tool.name for tool in tools]
+    })
 
 @mcp.tool()
 def search_web(query: str, max_results: int = 5) -> str:
