@@ -39,7 +39,11 @@ register_research_tools(mcp)
 
 from research_review import register_review_tools
 register_review_tools(mcp)
-USER_AGENT = @mcp.custom_route("/debug/tools", methods=["GET"])
+USER_AGENT = "UniversalMCPAssistant/0.1 (+https://github.com/arturkim357-arch/universal-mcp-assistant)"
+MAX_PAGE_BYTES = 1_000_000
+
+
+@mcp.custom_route("/debug/tools", methods=["GET"])
 async def debug_tools(request):
     from starlette.responses import JSONResponse
     tools = mcp._tool_manager.list_tools()
@@ -47,9 +51,6 @@ async def debug_tools(request):
         "count": len(tools),
         "tools": [tool.name for tool in tools]
     })
-
-
-def _validate_public_url(url: str) -> str:
     parsed = urlparse(url)
     if parsed.scheme not in ("http", "https") or not parsed.hostname:
         raise ValueError("Укажите полный публичный URL, начинающийся с http:// или https://")
