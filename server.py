@@ -27,19 +27,18 @@ mcp = FastMCP(
     ),
 )
 
-# Register priority tools first for clients with a limited tool list.
-from learning_engine import register_learning_tools
-register_learning_tools(mcp)
-
+# Register research workspace tools first.
 from research_workspace import register_research_workspace_tools
 register_research_workspace_tools(mcp)
+
+from learning_engine import register_learning_tools
+register_learning_tools(mcp)
 
 from research_engine import register_research_tools
 register_research_tools(mcp)
 
 from research_review import register_review_tools
 register_review_tools(mcp)
-
 USER_AGENT = "UniversalMCPAssistant/0.1 (+https://github.com/arturkim357-arch/universal-mcp-assistant)"
 MAX_PAGE_BYTES = 1_000_000
 
