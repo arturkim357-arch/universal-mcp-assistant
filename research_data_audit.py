@@ -75,6 +75,18 @@ def _parse_ci(value):
             return _number(nums[0]), _number(nums[1])
     return None, None
 
+def _parse_p(value):
+    if isinstance(value, str):
+        match = re.search(r"(?:p\\s*)?(<=|>=|<|>)?\\s*(0?\\.\\d+|1(?:\\.0+)?)", value.strip(), re.I)
+        if match:
+            return _number(match.group(2)), match.group(1) or "="
+    number = _number(value)
+    return (number, "=") if number is not None else (None, None)
+
+
+def _ratio_measure(effect):
+    return str(effect or "").strip().upper() in {"OR", "RR", "HR", "IRR", "RRR", "PR"}
+
 
 def audit_records(payload: Any) -> dict:
     if isinstance(payload, dict):
@@ -166,11 +178,15 @@ def audit_records(payload: Any) -> dict:
                    "Знаменатель меньше общей выборки, но не описана подгруппа (например, только обследованные пациенты).", rid)
 
         effect = r.get("effect_measure")
-        effect_value = r.get("effect_value")
+        effect_value = _number(r.get("effect_value"))
         ci = r.get("confidence_interval")
+        lo = hi = None
         if effect_value is not None and ci in (None, ""):
             _issue(findings, "warning", "effect_without_ci",
                    "Размер эффекта указан без доверительного интервала.", rid)
+        if effect_value is not None and _ratio_measure(effect) and effect_value <= 0:
+            _issue(findings, "error", "nonpositive_ratio_estimate",
+                   f"{effect} должен быть положительным; проверьте значение и тип меры эффекта.", rid)
         if ci not in (None, ""):
             lo, hi = _parse_ci(ci)
             if lo is None or hi is None:
@@ -179,18 +195,51 @@ def audit_records(payload: Any) -> dict:
             elif lo > hi:
                 _issue(findings, "error", "invalid_ci_order",
                        "Нижняя граница доверительного интервала выше верхней.", rid)
-            elif effect_value is not None:
-                ev = _number(effect_value)
-                if ev is not None and not (lo <= ev <= hi):
+            else:
+                if _ratio_measure(effect) and (lo <= 0 or hi <= 0):
+                    _issue(findings, "error", "nonpositive_ratio_ci",
+                           f"Доверительный интервал для {effect} должен иметь положительные границы.", rid)
+                if effect in {"RD", "MD", "SMD", "差"} and lo > hi:
+                    _issue(findings, "error", "invalid_difference_ci",
+                           "Проверьте границы доверительного интервала для разности.", rid)
+                if effect_value is not None and not (lo <= effect_value <= hi):
                     _issue(findings, "warning", "effect_outside_ci",
                            "Точечная оценка не попадает в указанный доверительный интервал; проверьте извлечение.", rid)
 
-        pval = _number(r.get("p_value"))
+        pval, p_operator = _parse_p(r.get("p_value"))
+        if r.get("p_value") not in (None, "") and pval is None:
+            _issue(findings, "warning", "unreadable_p_value",
+                   "Не удалось разобрать p-value; используйте число или формат '<0.001'.", rid)
         if pval is not None and effect_value is None and not effect:
             _issue(findings, "warning", "p_without_effect_size",
                    "Приведено p-value без размера эффекта; статистическая значимость не показывает величину эффекта.", rid)
         if pval is not None and not (0 <= pval <= 1):
             _issue(findings, "error", "invalid_p_value", "p-value должен находиться в диапазоне от 0 до 1.", rid)
+
+        if lo is not None and hi is not None and lo <= hi and effect:
+            null_value = 1.0 if _ratio_measure(effect) else (0.0 if str(effect).upper() in {"RD", "MD", "SMD"} else None)
+            if null_value is not None and pval is not None:
+                ci_excludes_null = not (lo <= null_value <= hi)
+                p_significant = (pval < 0.05) if p_operator in {"=", "<"} else (pval <= 0.05)
+                if ci_excludes_null and not p_significant:
+                    _issue(findings, "warning", "ci_p_value_discordance",
+                           "95% ДИ исключает нулевое значение, но p-value не указывает на статистическую значимость; проверьте, относятся ли показатели к одному анализу.", rid)
+                elif not ci_excludes_null and p_significant:
+                    _issue(findings, "warning", "ci_p_value_discordance",
+                           "95% ДИ включает нулевое значение, но p-value указывает на статистическую значимость; проверьте метод, округление и соответствие анализа.", rid)
+
+        if r.get("abstract_effect_value") is not None and r.get("full_text_effect_value") is not None:
+            av = _number(r.get("abstract_effect_value"))
+            fv = _number(r.get("full_text_effect_value"))
+            if av is not None and fv is not None and av != fv:
+                _issue(findings, "high", "abstract_full_text_effect_mismatch",
+                       f"Значение эффекта в аннотации ({av}) отличается от полного текста ({fv}); сохраните оба значения и проверьте таблицу/исправления.", rid)
+        if r.get("abstract_percentage") is not None and r.get("full_text_percentage") is not None:
+            av = _number(r.get("abstract_percentage"))
+            fv = _number(r.get("full_text_percentage"))
+            if av is not None and fv is not None and av != fv:
+                _issue(findings, "high", "abstract_full_text_percentage_mismatch",
+                       f"Процент в аннотации ({av}%) отличается от полного текста ({fv}%); не выбирайте значение автоматически.", rid)
 
         for metric, n_key in (("sensitivity", "positive_cases"), ("specificity", "negative_cases")):
             val = _number(r.get(metric))
@@ -228,7 +277,8 @@ def audit_records(payload: Any) -> dict:
             "percentage_arithmetic": "checked when numerator, denominator and percentage are supplied",
             "subgroup_denominators": "screened for unexplained subgroup denominators",
             "outcome_classification": "checked against controlled categories; clinical validity still requires human review",
-            "effect_estimates": "screened for missing or inconsistent confidence intervals",
+            "effect_estimates": "checks CI order, ratio-scale positivity, estimate inclusion and abstract/full-text discrepancies",
+            "p_values": "parses numeric and threshold p-values; screens CI/p-value discordance",
             "diagnostic_metrics": "checked against possible integer increments when positive/negative case counts are supplied",
             "duplicates": "checked within this submitted batch by PMID and DOI",
         },
@@ -236,7 +286,8 @@ def audit_records(payload: Any) -> dict:
         "required_fields_for_best_results": [
             "record_id", "pmid", "doi", "sample_size", "events", "denominator",
             "denominator_definition", "percentage", "outcome_class", "effect_measure",
-            "effect_value", "confidence_interval", "p_value", "positive_cases",
+            "effect_value", "confidence_interval", "p_value", "abstract_effect_value", "full_text_effect_value",
+            "abstract_percentage", "full_text_percentage", "positive_cases",
             "negative_cases", "sensitivity", "specificity", "extraction_level",
             "source_location", "claim"
         ],
@@ -244,6 +295,7 @@ def audit_records(payload: Any) -> dict:
             "Проверка арифметическая и структурная; она не подтверждает, что числа верно переписаны из статьи.",
             "Клиническая классификация требует чтения методов и определения исхода в первоисточнике.",
             "Проверка шагов чувствительности/специфичности является сигналом для проверки, а не доказательством ошибки.",
+            "Согласованность 95% ДИ и p-value зависит от того, относятся ли они к одной модели, тесту и набору поправок; флаги требуют проверки.",
             "GRADE, RoB 2, ROBINS-I и AMSTAR 2 автоматически не рассчитываются."
         ]
     }
