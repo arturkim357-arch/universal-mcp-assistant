@@ -27,6 +27,10 @@ mcp = FastMCP(
     ),
 )
 
+# Register learning tools first so clients with a small tool limit can discover them.
+from learning_engine import register_learning_tools
+register_learning_tools(mcp)
+
 USER_AGENT = "UniversalMCPAssistant/0.1 (+https://github.com/arturkim357-arch/universal-mcp-assistant)"
 MAX_PAGE_BYTES = 1_000_000
 
@@ -594,11 +598,6 @@ async def download_image(request):
 async def health_check(request):
     from starlette.responses import JSONResponse
     return JSONResponse({"status": "ok"})
-
-
-from learning_engine import register_learning_tools
-
-register_learning_tools(mcp)
 
 
 # Alice sends MCP requests with POST, so expose Streamable HTTP at /sse.
