@@ -9,7 +9,6 @@ from bs4 import BeautifulSoup
 from ddgs import DDGS
 from mcp.server.fastmcp import FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
-from mcp.server.transport_security import TransportSecuritySettings
 
 # Alice's direct custom MCP plugin currently expects legacy SSE at /sse.
 mcp = FastMCP(
@@ -173,8 +172,18 @@ async def health_check(request):
     return JSONResponse({"status": "ok"})
 
 
-# Exposes the SSE endpoint at /sse for direct Alice plugin connections.
-app = mcp.sse_app()
+# Alice sends MCP requests with POST, so expose Streamable HTTP at /sse.
+app = mcp.streamable_http_app(
+    streamable_http_path="/sse",
+    transport_security=TransportSecuritySettings(
+        enable_dns_rebinding_protection=True,
+        allowed_hosts=[
+            "universal-mcp-assistant.onrender.com",
+            "universal-mcp-assistant.onrender.com:*",
+        ],
+        allowed_origins=["https://universal-mcp-assistant.onrender.com"],
+    ),
+)
 
 if __name__ == "__main__":
     import uvicorn
