@@ -596,6 +596,11 @@ async def health_check(request):
     return JSONResponse({"status": "ok"})
 
 
+from learning_engine import register_learning_tools
+
+register_learning_tools(mcp)
+
+
 # Alice sends MCP requests with POST, so expose Streamable HTTP at /sse.
 app = mcp.streamable_http_app()
 
