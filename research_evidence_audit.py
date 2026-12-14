@@ -71,7 +71,7 @@ def register_evidence_audit_tools(mcp):
             claim = str(record.get("claim") or "").strip()
             pmid = str(record.get("pmid") or "").strip()
             doi = re.sub(r"^https?://(dx\.)?doi\.org/", "", str(record.get("doi") or "").strip(), flags=re.I)
-            doi = re.sub(r"^doi:\\s*", "", doi, flags=re.I)
+            doi = re.sub(r"^doi:\s*", "", doi, flags=re.I)
             source_url = str(record.get("source_url") or "").strip()
             source_type = str(record.get("source_type") or "unknown").strip().lower()
             location = str(record.get("source_location") or "").strip()
