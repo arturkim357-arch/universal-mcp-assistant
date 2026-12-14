@@ -107,7 +107,7 @@ def _audit_one(record, index):
         "record_id": rid,
         "identity": {},
         "evidence": {},
-  "manual_semantic_review_required": True,
+        "manual_semantic_review_required": True,
     }
 
     pmid = str(record.get("pmid") or "").strip()
@@ -158,7 +158,7 @@ def _audit_one(record, index):
                 "message": "В записи PubMed DOI не указан; соответствие PMID и DOI не подтверждено."
             })
 
-          if pubmed and pubmed.get("found") and crossref and crossref.get("found"):
+    if pubmed and pubmed.get("found") and crossref and crossref.get("found"):
         ptitle = _norm(pubmed.get("title")).rstrip(" .,:;!?")
         ctitle = _norm(crossref.get("title")).rstrip(" .,:;!?")
         if ptitle and ctitle and ptitle != ctitle:
