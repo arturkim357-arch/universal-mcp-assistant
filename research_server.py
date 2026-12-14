@@ -25,6 +25,10 @@ from pubmed_search import register_pubmed_tools
 
 register_pubmed_tools(mcp)
 
+from research_data_audit import register_data_audit_tools
+
+register_data_audit_tools(mcp)
+
 app = mcp.streamable_http_app()
 
 if __name__ == "__main__":
