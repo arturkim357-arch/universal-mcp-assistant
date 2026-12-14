@@ -31,6 +31,9 @@ mcp = FastMCP(
 from learning_engine import register_learning_tools
 register_learning_tools(mcp)
 
+from research_engine import register_research_tools
+register_research_tools(mcp)
+
 USER_AGENT = "UniversalMCPAssistant/0.1 (+https://github.com/arturkim357-arch/universal-mcp-assistant)"
 MAX_PAGE_BYTES = 1_000_000
 
