@@ -191,9 +191,11 @@ def create_presentation(
     heading, type (cover|statement|cards|split|process|timeline|quote|stats|comparison|section|bullets|closing),
     bullets (список строк), subtitle, kicker, image_url, quote, author, stats (список {value,label}),
     columns (список {title,text}), steps (список строк), left_title, right_title, left, right.
-    Дизайн: midnight, clinical, editorial, minimal, vibrant, dark.
-    Важно: сначала продумайте драматургию и визуальный ритм; не делайте все слайды одинаковыми.
-    Один слайд — одна главная мысль. Короткий текст, крупная типографика, разнообразные композиции.
+    Дизайн: auto, midnight, clinical, editorial, minimal, vibrant, dark, neon, swiss, pastel, luxury, blueprint, sunset, organic, brutalist.
+    Дополнительные типы: hero, image_text, callout, grid, big_number, diagram.
+    При design=auto стиль выбирается по теме. Чередуйте композиции и визуальные акценты.
+    Один слайд — одна главная мысль. Короткий текст, крупная типографика, выразительная иерархия.
+    Не используйте один и тот же тип слайда более двух раз подряд.
     """
     try:
         import json
@@ -220,8 +222,29 @@ def create_presentation(
             "minimal": {"bg":"FAFAF8","panel":"F0F0EC","accent":"252525","accent2":"8A8A83","text":"202020","muted":"777777","white":"FFFFFF"},
             "vibrant": {"bg":"17152E","panel":"28234A","accent":"FF6B6B","accent2":"FFD166","text":"FFFFFF","muted":"C4C1DC","white":"FFFFFF"},
             "dark": {"bg":"111315","panel":"22272B","accent":"C2F970","accent2":"77B7FF","text":"F5F7F7","muted":"A8B0B3","white":"FFFFFF"},
+            "neon": {"bg":"101018","panel":"202033","accent":"B8FF3B","accent2":"FF4FD8","text":"F7F5FF","muted":"B7B2CC","white":"FFFFFF"},
+            "swiss": {"bg":"F7F7F4","panel":"E9E9E3","accent":"E53935","accent2":"1D3557","text":"171717","muted":"666666","white":"FFFFFF"},
+            "pastel": {"bg":"F7F2F8","panel":"FFFFFF","accent":"9B7EBD","accent2":"78A6A3","text":"302B36","muted":"77717D","white":"FFFFFF"},
+            "luxury": {"bg":"171513","panel":"29231F","accent":"D6B77A","accent2":"B7A99A","text":"F5EFE6","muted":"B8ACA0","white":"FFFFFF"},
+            "blueprint": {"bg":"102A43","panel":"173B5E","accent":"4DD0E1","accent2":"F4D35E","text":"F1F7FC","muted":"B4C9D8","white":"FFFFFF"},
+            "sunset": {"bg":"24172D","panel":"3A2441","accent":"FF8A5B","accent2":"FFC857","text":"FFF7F0","muted":"D8BFC0","white":"FFFFFF"},
+            "organic": {"bg":"F1F0E6","panel":"E2E5D5","accent":"557A46","accent2":"C17C54","text":"263326","muted":"707B68","white":"FFFFFF"},
+            "brutalist": {"bg":"F2F0E8","panel":"E5E1D6","accent":"FF3B30","accent2":"222222","text":"111111","muted":"5D5D5D","white":"FFFFFF"},
         }
-        p = palettes.get(design.strip().lower(), palettes["midnight"])
+        requested_design = design.strip().lower()
+        if requested_design == "auto":
+            topic = title.lower()
+            if any(word in topic for word in ("мед", "клинич", "уролог", "диагност", "пациент")):
+                requested_design = "clinical"
+            elif any(word in topic for word in ("бренд", "мода", "дизайн", "искусств", "креатив")):
+                requested_design = "editorial"
+            elif any(word in topic for word in ("технолог", "ai", "ии", "будущ")):
+                requested_design = "neon"
+            else:
+                requested_design = "swiss"
+        if requested_design == "clinical-editorial":
+            requested_design = "clinical"
+        p = palettes.get(requested_design, palettes["midnight"])
         def rgb(hex_value):
             return RGBColor.from_string(hex_value)
         def add_text(slide, text, x, y, w, h, size=20, color=None, bold=False,
@@ -395,6 +418,58 @@ def create_presentation(
                     rect(slide,x,2.05,5.75,4.1,p["panel"],radius=True)
                     add_text(slide,str(label),x+.32,2.38,5.0,.4,12,p["accent"] if j==0 else p["accent2"],True)
                     add_text(slide,str(body),x+.32,3.0,5.0,2.55,17,p["text"],valign=MSO_ANCHOR.TOP)
+            elif kind == "hero":
+                add_text(slide, kicker.upper(), .85, .72, 10.8, .3, 10, p["accent"], True)
+                add_text(slide, title_text, .82, 1.35, 11.5, 1.35, 34, p["text"], True, "Aptos Display")
+                if item.get("image_url"):
+                    add_image(slide, item["image_url"], .85, 3.0, 11.65, 3.2)
+                elif item.get("subtitle"):
+                    add_text(slide, item["subtitle"], .9, 3.15, 9.8, 1.6, 24, p["muted"], True)
+            elif kind == "image_text":
+                heading(slide, title_text, kicker)
+                image_url = item.get("image_url")
+                if image_url:
+                    add_image(slide, image_url, .78, 2.0, 6.1, 4.25)
+                rect(slide, 7.15, 2.0, 5.35, 4.25, p["panel"], radius=True)
+                add_text(slide, str(item.get("subtitle", "")), 7.5, 2.35, 4.65, .9, 17, p["accent"], True)
+                add_bullets(slide, item.get("bullets", []), 7.45, 3.35, 4.6, 2.5, 14)
+            elif kind == "callout":
+                heading(slide, title_text, kicker)
+                rect(slide, .85, 2.05, 11.65, 3.95, p["panel"], radius=True)
+                rect(slide, .85, 2.05, .14, 3.95, p["accent"])
+                add_text(slide, str(item.get("subtitle", item.get("quote", ""))), 1.35, 2.55, 10.4, 2.4, 27, p["text"], True, "Aptos Display")
+            elif kind == "grid":
+                heading(slide, title_text, kicker)
+                cells = item.get("columns", [])
+                if not cells:
+                    cells = [{"title":f"ТЕЗИС {i+1}","text":v} for i,v in enumerate(item.get("bullets", [])[:6])]
+                n = min(len(cells), 6)
+                for j, cell in enumerate(cells[:n]):
+                    col, row = j % 3, j // 3
+                    x, y = .78 + col*4.02, 2.0 + row*2.08
+                    rect(slide, x, y, 3.78, 1.78, p["panel"], radius=True)
+                    add_text(slide, str(cell.get("title","")), x+.2, y+.18, 3.35, .42, 14, p["accent"] if j%2==0 else p["accent2"], True)
+                    add_text(slide, str(cell.get("text","")), x+.2, y+.68, 3.35, .85, 12, p["text"], valign=MSO_ANCHOR.TOP)
+            elif kind == "big_number":
+                heading(slide, title_text, kicker)
+                value = str(item.get("value", (item.get("stats") or [{"value":"—"}])[0].get("value","—")))
+                label = str(item.get("label", item.get("subtitle", "")))
+                add_text(slide, value, .95, 2.0, 5.4, 2.25, 68, p["accent"], True, "Aptos Display")
+                add_text(slide, label, 6.15, 2.45, 5.8, 1.5, 23, p["text"], True)
+                rect(slide, .98, 5.1, 10.8, .06, p["accent2"])
+            elif kind == "diagram":
+                heading(slide, title_text, kicker)
+                nodes = item.get("steps", item.get("bullets", []))[:5]
+                if nodes:
+                    n = len(nodes)
+                    width = 11.35 / n
+                    for j, node in enumerate(nodes):
+                        x = .8 + j*width
+                        rect(slide, x, 2.65, width-.18, 2.15, p["panel"], radius=True)
+                        add_text(slide, f"{j+1:02d}", x+.12, 2.85, width-.42, .35, 12, p["accent"], True, align=PP_ALIGN.CENTER)
+                        add_text(slide, str(node), x+.12, 3.35, width-.42, 1.15, 13, p["text"], True, align=PP_ALIGN.CENTER)
+                        if j < n-1:
+                            add_text(slide, "→", x+width-.22, 3.4, .35, .5, 20, p["accent2"], True, align=PP_ALIGN.CENTER)
             elif kind == "closing":
                 add_text(slide, "ГЛАВНОЕ", .9, 1.2, 10.5, .3, 10, p["accent"], True)
                 add_text(slide, title_text or "Спасибо за внимание", .85, 2.0, 11.0, 1.5, 37, p["text"], True, "Aptos Display")
@@ -416,7 +491,7 @@ def create_presentation(
         output_path = PRESENTATIONS_DIR / filename
         prs.save(str(output_path))
         return (
-            f"Профессиональная презентация создана: {len(slides_data)+1} слайдов, стиль «{design}». "
+            f"Презентация создана: {len(slides_data)+1} слайдов, стиль «{requested_design}». "
             f"Скачать: {PUBLIC_BASE_URL}/download/{filename}"
         )
     except json.JSONDecodeError:
