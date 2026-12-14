@@ -77,7 +77,7 @@ def _parse_ci(value):
 
 def _parse_p(value):
     if isinstance(value, str):
-        match = re.search(r"(?:p\\s*)?(<=|>=|<|>)?\\s*(0?\\.\\d+|1(?:\\.0+)?)", value.strip(), re.I)
+        match = re.search(r"(?:p\s*)?(<=|>=|<|>)?\s*(0?\.\d+|1(?:\.0+)?)", value.strip(), re.I)
         if match:
             return _number(match.group(2)), match.group(1) or "="
     number = _number(value)
