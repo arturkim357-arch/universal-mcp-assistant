@@ -303,6 +303,79 @@ async def download_presentation(request):
     )
 
 
+IMAGES_DIR = Path("/tmp/universal-mcp-images")
+IMAGES_DIR.mkdir(parents=True, exist_ok=True)
+
+
+@mcp.tool()
+def generate_image(prompt: str, style: str = "editorial", steps: int = 4) -> str:
+    """Создаёт изображение по описанию через Cloudflare Workers AI. Возвращает ссылку на JPEG. Стиль: editorial, photorealistic, cinematic, illustration, 3d, medical, poster, pinterest."""
+    account_id = os.environ.get("CLOUDFLARE_ACCOUNT_ID", "").strip()
+    api_token = os.environ.get("CLOUDFLARE_API_TOKEN", "").strip()
+    if not account_id or not api_token:
+        return "Не настроены CLOUDFLARE_ACCOUNT_ID и CLOUDFLARE_API_TOKEN в Render Environment."
+    if not prompt or not prompt.strip():
+        return "Опишите, что нужно изобразить."
+    if len(prompt) > 1800:
+        return "Сократите описание до 1800 символов."
+    style_guides = {
+        "editorial": "Premium editorial art direction, refined composition, sophisticated color palette, professional visual storytelling, crisp details.",
+        "photorealistic": "Photorealistic professional photography, natural skin and material texture, realistic lighting, precise focus, high detail.",
+        "cinematic": "Cinematic still, intentional camera composition, atmospheric lighting, rich but controlled color grading, film production quality.",
+        "illustration": "High-end contemporary illustration, confident visual hierarchy, elegant shapes, carefully controlled palette, polished finish.",
+        "3d": "Premium 3D render, refined materials, realistic global illumination, sophisticated studio lighting, clean composition.",
+        "medical": "Accurate clean medical educational illustration, anatomically careful, clinically neutral, clear visual hierarchy, no labels unless requested.",
+        "poster": "Contemporary art-directed poster design, bold composition, strong typography space, striking visual hierarchy, print-ready aesthetic.",
+        "pinterest": "Curated Pinterest-inspired visual, tasteful contemporary mood, cohesive palette, beautiful styling, editorial composition, premium aesthetic."
+    }
+    selected_style = style.strip().lower()
+    guide = style_guides.get(selected_style, style_guides["editorial"])
+    full_prompt = f"{prompt.strip()}. Art direction: {guide} Avoid amateur templates, clutter, distorted anatomy, extra fingers, watermarks, logos, and random text."
+    try:
+        response = requests.post(
+            f"https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/run/@cf/black-forest-labs/flux-1-schnell",
+            headers={"Authorization": f"Bearer {api_token}", "Content-Type": "application/json"},
+            json={"prompt": full_prompt[:2048], "steps": max(4, min(int(steps), 8))},
+            timeout=180,
+        )
+        if response.status_code != 200:
+            try:
+                detail = response.json()
+                message = detail.get("errors", [{}])[0].get("message", response.text[:500])
+            except Exception:
+                message = response.text[:500]
+            return f"Cloudflare AI вернул ошибку HTTP {response.status_code}: {message}"
+        payload = response.json()
+        image_b64 = (payload.get("result") or {}).get("image")
+        if not image_b64:
+            return "Cloudflare ответил без изображения. Проверьте доступность модели и квоту Workers AI."
+        import base64
+        image_bytes = base64.b64decode(image_b64, validate=True)
+        if len(image_bytes) < 1000:
+            return "Получен некорректный или пустой файл изображения."
+        filename = f"image-{uuid.uuid4().hex[:12]}.jpg"
+        output_path = IMAGES_DIR / filename
+        output_path.write_bytes(image_bytes)
+        return f"Изображение создано в стиле «{selected_style}». Скачать: {PUBLIC_BASE_URL}/image/{filename}"
+    except requests.Timeout:
+        return "Генерация заняла слишком много времени. Попробуйте ещё раз с более коротким описанием."
+    except Exception as exc:
+        return f"Не удалось создать изображение: {type(exc).__name__}: {exc}"
+
+
+@mcp.custom_route("/image/{filename}", methods=["GET"])
+async def download_image(request):
+    from starlette.responses import FileResponse, PlainTextResponse
+
+    filename = request.path_params.get("filename", "")
+    if not filename.startswith("image-") or not filename.endswith(".jpg"):
+        return PlainTextResponse("Некорректное имя файла", status_code=400)
+    file_path = IMAGES_DIR / filename
+    if not file_path.is_file():
+        return PlainTextResponse("Файл не найден. Возможно, сервер перезапускался.", status_code=404)
+    return FileResponse(str(file_path), media_type="image/jpeg", filename=filename)
+
+
 @mcp.custom_route("/health", methods=["GET"])
 async def health_check(request):
     from starlette.responses import JSONResponse
