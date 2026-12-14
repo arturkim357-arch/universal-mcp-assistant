@@ -1,8 +1,11 @@
 import ipaddress
+import json
 import os
 import socket
+import uuid
 from datetime import datetime, timezone
 from urllib.parse import urlparse
+from pathlib import Path
 
 import requests
 from bs4 import BeautifulSoup
@@ -165,6 +168,139 @@ def extract_key_points(text: str, max_points: int = 7) -> str:
     if not paragraphs:
         paragraphs = [s.strip() for s in text.split(".") if s.strip()]
     return "\n".join(f"• {p[:700]}" for p in paragraphs[:limit])
+
+
+
+PRESENTATIONS_DIR = Path("/tmp/universal-mcp-presentations")
+PRESENTATIONS_DIR.mkdir(parents=True, exist_ok=True)
+PUBLIC_BASE_URL = os.environ.get(
+    "PUBLIC_BASE_URL",
+    "https://universal-mcp-assistant.onrender.com",
+)
+
+
+@mcp.tool()
+def create_presentation(title: str, slides_json: str) -> str:
+    """Создаёт презентацию PowerPoint. slides_json — JSON-массив с объектами {heading: string, bullets: string[]}."""
+    try:
+        from pptx import Presentation
+        from pptx.dml.color import RGBColor
+        from pptx.enum.text import PP_ALIGN
+        from pptx.util import Inches, Pt
+
+        if not title.strip():
+            return "Укажите название презентации."
+        slides_data = json.loads(slides_json)
+        if not isinstance(slides_data, list) or not slides_data:
+            return "Передайте непустой JSON-массив с содержимым слайдов."
+        if len(slides_data) > 20:
+            return "За один раз можно создать не более 20 содержательных слайдов."
+
+        prs = Presentation()
+        prs.slide_width = Inches(13.333)
+        prs.slide_height = Inches(7.5)
+        blank = prs.slide_layouts[6]
+
+        # Титульный слайд
+        cover = prs.slides.add_slide(blank)
+        bg = cover.background.fill
+        bg.solid()
+        bg.fore_color.rgb = RGBColor(20, 42, 75)
+        title_box = cover.shapes.add_textbox(
+            Inches(0.9), Inches(2.1), Inches(11.5), Inches(2.0)
+        )
+        tf = title_box.text_frame
+        tf.word_wrap = True
+        p = tf.paragraphs[0]
+        p.text = title.strip()
+        p.alignment = PP_ALIGN.CENTER
+        p.font.name = "Aptos Display"
+        p.font.size = Pt(34)
+        p.font.bold = True
+        p.font.color.rgb = RGBColor(255, 255, 255)
+
+        for index, item in enumerate(slides_data, 1):
+            if not isinstance(item, dict):
+                return f"Слайд {index}: ожидается объект с heading и bullets."
+            heading = str(item.get("heading", "")).strip()
+            bullets = item.get("bullets", [])
+            if not heading:
+                return f"Слайд {index}: не задан заголовок."
+            if not isinstance(bullets, list):
+                return f"Слайд {index}: bullets должен быть списком строк."
+            slide = prs.slides.add_slide(blank)
+            background = slide.background.fill
+            background.solid()
+            background.fore_color.rgb = RGBColor(248, 250, 253)
+
+            band = slide.shapes.add_shape(
+                1, Inches(0), Inches(0), Inches(13.333), Inches(0.18)
+            )
+            band.fill.solid()
+            band.fill.fore_color.rgb = RGBColor(36, 104, 170)
+            band.line.fill.background()
+
+            heading_box = slide.shapes.add_textbox(
+                Inches(0.75), Inches(0.55), Inches(11.8), Inches(0.9)
+            )
+            hp = heading_box.text_frame.paragraphs[0]
+            hp.text = heading
+            hp.font.name = "Aptos Display"
+            hp.font.size = Pt(27)
+            hp.font.bold = True
+            hp.font.color.rgb = RGBColor(20, 42, 75)
+
+            body = slide.shapes.add_textbox(
+                Inches(1.0), Inches(1.8), Inches(11.2), Inches(4.9)
+            ).text_frame
+            body.word_wrap = True
+            body.clear()
+            for bullet_index, bullet in enumerate(bullets[:8]):
+                paragraph = body.paragraphs[0] if bullet_index == 0 else body.add_paragraph()
+                paragraph.text = str(bullet)
+                paragraph.level = 0
+                paragraph.font.name = "Aptos"
+                paragraph.font.size = Pt(21)
+                paragraph.font.color.rgb = RGBColor(45, 55, 70)
+                paragraph.space_after = Pt(16)
+
+            footer = slide.shapes.add_textbox(
+                Inches(11.8), Inches(7.05), Inches(0.8), Inches(0.25)
+            )
+            fp = footer.text_frame.paragraphs[0]
+            fp.text = str(index)
+            fp.alignment = PP_ALIGN.RIGHT
+            fp.font.size = Pt(10)
+            fp.font.color.rgb = RGBColor(120, 130, 145)
+
+        filename = f"presentation-{uuid.uuid4().hex[:12]}.pptx"
+        output_path = PRESENTATIONS_DIR / filename
+        prs.save(str(output_path))
+        return (
+            f"Презентация создана ({len(slides_data) + 1} слайдов). "
+            f"Скачать: {PUBLIC_BASE_URL}/download/{filename}"
+        )
+    except json.JSONDecodeError:
+        return "Не удалось прочитать slides_json. Передайте корректный JSON-массив."
+    except Exception as exc:
+        return f"Не удалось создать презентацию: {type(exc).__name__}: {exc}"
+
+
+@mcp.custom_route("/download/{filename}", methods=["GET"])
+async def download_presentation(request):
+    from starlette.responses import FileResponse, PlainTextResponse
+
+    filename = request.path_params.get("filename", "")
+    if not filename.startswith("presentation-") or not filename.endswith(".pptx"):
+        return PlainTextResponse("Некорректное имя файла", status_code=400)
+    file_path = PRESENTATIONS_DIR / filename
+    if not file_path.is_file():
+        return PlainTextResponse("Файл не найден. Возможно, сервер перезапускался.", status_code=404)
+    return FileResponse(
+        str(file_path),
+        media_type="application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        filename=filename,
+    )
 
 
 @mcp.custom_route("/health", methods=["GET"])
