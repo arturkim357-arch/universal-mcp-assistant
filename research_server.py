@@ -29,6 +29,10 @@ from research_data_audit import register_data_audit_tools
 
 register_data_audit_tools(mcp)
 
+from research_evidence_audit import register_evidence_audit_tools
+
+register_evidence_audit_tools(mcp)
+
 app = mcp.streamable_http_app()
 
 if __name__ == "__main__":
