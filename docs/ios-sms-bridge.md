@@ -74,3 +74,19 @@ Do not add real values to this repository. Configure them as secret environment 
 - The hand-off opens Messages with the intended recipient and text through the configured Shortcut.
 - The user must tap Send; cancellation remains possible.
 - A draft is not reported as sent or delivered unless the user explicitly confirms the appropriate state.
+
+
+## Exact iOS Shortcut configuration
+
+Create or edit the shortcut named exactly **Алиса — отправка сообщений**:
+
+1. Set the shortcut to accept **Text** input (or Any) from the Shortcuts URL scheme.
+2. The first action must be **Get Dictionary from Shortcut Input** (Russian UI: «Получить словарь из Входные данные команды»).
+3. Add **Get Value for Key** with key `phone`, using the Dictionary output from step 2.
+4. Add **Get Value for Key** with key `message`, using the same Dictionary output.
+5. Add **Send Message** with the `message` output as the message body and the `phone` output as recipient. Disable any “Show When Run” / “Ask Each Time” recipient prompt if that option is shown; do not hard-code a contact.
+6. Remove Share Sheet / “Get from Share Sheet” actions and any “If no input, continue” branch. They are not needed for a URL-scheme launch and can cause the shortcut to continue with empty data.
+
+The PWA first tries to copy the JSON payload to the iOS clipboard and launches the shortcut with Apple's documented `input=clipboard` mode. If clipboard access is unavailable, it falls back to Apple's documented `input=text&text=...` mode. In either case, the first shortcut action must read **Shortcut Input**.
+
+Test with a harmless test draft and verify that the phone and body appear before sending. Never tap Send during a diagnostic test.
