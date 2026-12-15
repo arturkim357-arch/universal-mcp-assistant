@@ -113,7 +113,7 @@ Use headers (1–7 values) and rows (1–10 rows). Each row must have exactly th
 
 ### Images
 
-image_url must be a publicly reachable HTTPS URL to an image. Local/private IP destinations and URLs containing credentials are rejected. Image embedding is optional; the renderer can build diagrams, charts and visual cards from native PowerPoint shapes alone.
+image_url must be a publicly reachable HTTPS URL to an image. Local/private IP destinations and URLs containing credentials are rejected. When the existing generate_image tool is available and configured, Alice may create a small number of original visual assets for section and hero slides, then pass the returned URLs as image_url. Do not generate decorative images for every slide; keep data charts, tables and diagrams native/editable. Image embedding is optional; the renderer can build diagrams, charts and visual cards from native PowerPoint shapes alone.
 
 ## Content and design standards for Alice
 
