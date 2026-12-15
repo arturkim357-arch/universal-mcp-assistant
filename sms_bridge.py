@@ -1,0 +1,199 @@
+"""Private iPhone SMS draft bridge using Upstash Redis and Web Push.
+
+The server creates drafts only. iOS Shortcuts / Messages still requires the
+user to review the recipient and text and tap Send.
+"""
+import hashlib
+import json
+import os
+import re
+import secrets
+from datetime import datetime, timezone
+
+import requests
+from starlette.responses import JSONResponse, PlainTextResponse
+
+DRAFT_TTL_SECONDS = 600
+PAIR_TTL_SECONDS = 300
+PHONE_RE = re.compile(r"^\+[1-9]\d{7,14}$")
+
+
+def _config():
+    values = {
+        "url": os.environ.get("UPSTASH_REDIS_REST_URL", "").strip().rstrip("/"),
+        "token": os.environ.get("UPSTASH_REDIS_REST_TOKEN", "").strip(),
+        "vapid_public": os.environ.get("VAPID_PUBLIC_KEY", "").strip(),
+        "vapid_private": os.environ.get("VAPID_PRIVATE_KEY", "").strip(),
+        "vapid_subject": os.environ.get("VAPID_SUBJECT", "").strip(),
+        "base_url": os.environ.get(
+            "PUBLIC_BASE_URL", "https://universal-mcp-assistant.onrender.com"
+        ).strip().rstrip("/"),
+    }
+    missing = [key for key, value in values.items() if not value]
+    if missing:
+        raise RuntimeError("SMS Bridge не настроен: проверьте переменные окружения Render.")
+    return values
+
+
+def _redis(*command):
+    cfg = _config()
+    response = requests.post(
+        cfg["url"],
+        headers={"Authorization": f"Bearer {cfg['token']}"},
+        json=list(command),
+        timeout=10,
+    )
+    response.raise_for_status()
+    payload = response.json()
+    if payload.get("error"):
+        raise RuntimeError("Redis вернул ошибку.")
+    return payload.get("result")
+
+
+def _send_push(subscription, payload):
+    from pywebpush import WebPushException, webpush
+
+    cfg = _config()
+    try:
+        webpush(
+            subscription_info=subscription,
+            data=json.dumps(payload, ensure_ascii=False),
+            vapid_private_key=cfg["vapid_private"],
+            vapid_claims={"sub": cfg["vapid_subject"]},
+        )
+    except WebPushException as exc:
+        status = getattr(getattr(exc, "response", None), "status_code", None)
+        if status in (404, 410):
+            _redis("DEL", "sms:device")
+            raise RuntimeError("Устройство отвязано: push-подписка больше не действует.")
+        raise RuntimeError("Не удалось отправить push-уведомление.") from exc
+
+
+def register_sms_bridge(mcp):
+    @mcp.tool()
+    def sms_create_pairing_code() -> str:
+        """Создаёт одноразовый код на 5 минут для привязки одного iPhone к SMS Bridge."""
+        try:
+            code = f"{secrets.randbelow(1_000_000):06d}"
+            _redis("SET", f"sms:pair:{code}", "1", "EX", PAIR_TTL_SECONDS)
+            return (
+                f"Код привязки iPhone: {code}. Срок действия — 5 минут. "
+                "Введите его только в официальной странице SMS Bridge на своём iPhone."
+            )
+        except Exception:
+            return "Не удалось создать код привязки. Проверьте настройки Redis в Render."
+
+    @mcp.tool()
+    def create_sms_draft(phone_number: str, message: str) -> str:
+        """Создаёт черновик SMS и уведомляет привязанный iPhone. Не отправляет SMS."""
+        phone = (phone_number or "").strip()
+        body = (message or "").strip()
+        if not PHONE_RE.fullmatch(phone):
+            return "Номер должен быть в международном формате E.164, например +79991234567."
+        if not body:
+            return "Текст SMS не может быть пустым."
+        if len(body) > 1600:
+            return "Текст слишком длинный: максимум 1600 символов."
+        try:
+            raw_subscription = _redis("GET", "sms:device")
+            if not raw_subscription:
+                return "iPhone ещё не привязан. Сначала выполните sms_create_pairing_code и привяжите устройство."
+            subscription = json.loads(raw_subscription)
+            draft_id = secrets.token_urlsafe(18)
+            access_token = secrets.token_urlsafe(32)
+            record = {
+                "phone": phone,
+                "message": body,
+                "token_hash": hashlib.sha256(access_token.encode()).hexdigest(),
+                "status": "pending",
+                "created_at": datetime.now(timezone.utc).isoformat(),
+            }
+            _redis("SET", f"sms:draft:{draft_id}", json.dumps(record, ensure_ascii=False), "EX", DRAFT_TTL_SECONDS)
+            cfg = _config()
+            _send_push(subscription, {
+                "title": "Готово SMS-сообщение",
+                "body": "Откройте приложение, чтобы проверить черновик.",
+                "url": f"{cfg['base_url']}/sms/app#draft={draft_id}&token={access_token}",
+            })
+            return (
+                "Черновик SMS создан, уведомление отправлено на привязанный iPhone. "
+                "Сообщение ещё НЕ отправлено. Проверьте номер и текст на iPhone и нажмите «Отправить» в Messages."
+            )
+        except Exception:
+            return "Не удалось создать или передать черновик SMS. Проверьте привязку iPhone и настройки сервера."
+
+    @mcp.custom_route("/sms/api/pair", methods=["POST"])
+    async def sms_pair(request):
+        try:
+            data = await request.json()
+            code = str(data.get("code", "")).strip()
+            subscription = data.get("subscription")
+            if not re.fullmatch(r"\d{6}", code) or not isinstance(subscription, dict):
+                return JSONResponse({"ok": False, "error": "Некорректный код или подписка."}, status_code=400)
+            endpoint = subscription.get("endpoint", "")
+            keys = subscription.get("keys", {})
+            if not isinstance(endpoint, str) or not endpoint.startswith("https://") or not isinstance(keys, dict) or not keys.get("p256dh") or not keys.get("auth"):
+                return JSONResponse({"ok": False, "error": "Некорректная push-подписка."}, status_code=400)
+            key = f"sms:pair:{code}"
+            if not _redis("GET", key):
+                return JSONResponse({"ok": False, "error": "Код недействителен или истёк."}, status_code=403)
+            _redis("DEL", key)
+            _redis("SET", "sms:device", json.dumps(subscription))
+            return JSONResponse({"ok": True})
+        except Exception:
+            return JSONResponse({"ok": False, "error": "Не удалось выполнить привязку."}, status_code=500)
+
+    @mcp.custom_route("/sms/api/draft/{draft_id}", methods=["GET"])
+    async def sms_get_draft(request):
+        try:
+            draft_id = request.path_params.get("draft_id", "")
+            token = request.headers.get("Authorization", "")
+            if not token.startswith("Bearer "):
+                return JSONResponse({"ok": False}, status_code=401)
+            record_raw = _redis("GET", f"sms:draft:{draft_id}")
+            if not record_raw:
+                return JSONResponse({"ok": False, "error": "Черновик истёк или не найден."}, status_code=404)
+            record = json.loads(record_raw)
+            supplied_hash = hashlib.sha256(token[7:].encode()).hexdigest()
+            if not secrets.compare_digest(supplied_hash, record.get("token_hash", "")):
+                return JSONResponse({"ok": False}, status_code=403)
+            return JSONResponse({
+                "ok": True,
+                "phone": record["phone"],
+                "message": record["message"],
+                "status": record["status"],
+            })
+        except Exception:
+            return JSONResponse({"ok": False, "error": "Не удалось получить черновик."}, status_code=500)
+
+    @mcp.custom_route("/sms/api/draft/{draft_id}/status", methods=["POST"])
+    async def sms_update_draft_status(request):
+        try:
+            draft_id = request.path_params.get("draft_id", "")
+            token = request.headers.get("Authorization", "")
+            if not token.startswith("Bearer "):
+                return JSONResponse({"ok": False}, status_code=401)
+            key = f"sms:draft:{draft_id}"
+            record_raw = _redis("GET", key)
+            if not record_raw:
+                return JSONResponse({"ok": False, "error": "Черновик истёк или не найден."}, status_code=404)
+            record = json.loads(record_raw)
+            supplied_hash = hashlib.sha256(token[7:].encode()).hexdigest()
+            if not secrets.compare_digest(supplied_hash, record.get("token_hash", "")):
+                return JSONResponse({"ok": False}, status_code=403)
+            data = await request.json()
+            status = data.get("status")
+            if status not in ("cancelled", "user_confirmed_sent"):
+                return JSONResponse({"ok": False, "error": "Недопустимый статус."}, status_code=400)
+            record["status"] = status
+            _redis("SET", key, json.dumps(record, ensure_ascii=False), "EX", 60)
+            return JSONResponse({"ok": True, "status": status})
+        except Exception:
+            return JSONResponse({"ok": False, "error": "Не удалось обновить статус."}, status_code=500)
+
+    @mcp.custom_route("/sms/app", methods=["GET"])
+    async def sms_app_placeholder(request):
+        return PlainTextResponse(
+            "SMS Bridge API is installed. The iPhone web app will be added in the next phase.",
+            status_code=200,
+        )
