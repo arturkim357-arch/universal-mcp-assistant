@@ -108,14 +108,29 @@ function updateStatus(value){
   return fetch('/sms/api/draft/'+encodeURIComponent(currentDraft)+'/status',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+currentToken},body:JSON.stringify({status:value})});
 }
 document.getElementById('pairButton').addEventListener('click',pairDevice);
-document.getElementById('prepareButton').addEventListener('click',()=>{
-  const phone=document.getElementById('phone').textContent;
+async function prepareMessage(){
+  const phone=document.getElementById('phone').textContent.trim();
   const message=document.getElementById('message').textContent;
+  if(!phone || !message){status('В черновике отсутствует номер или текст.');return;}
   const payload=JSON.stringify({phone,message});
   const shortcut='Алиса — отправка сообщений';
-  const url='shortcuts://run-shortcut?name='+encodeURIComponent(shortcut)+'&input=text&text='+encodeURIComponent(payload);
-  window.location.href=url;
-});
+  const base='shortcuts://run-shortcut?name='+encodeURIComponent(shortcut);
+  // Prefer Apple's documented clipboard-input mode when iOS permits clipboard
+  // writes from this user gesture. Fall back to the documented text-input mode.
+  try{
+    if(navigator.clipboard && window.isSecureContext){
+      await navigator.clipboard.writeText(payload);
+      status('Данные подготовлены. Открываю Команды…');
+      window.location.href=base+'&input=clipboard';
+      return;
+    }
+  }catch(error){
+    // Clipboard permission may be unavailable in an installed web app.
+  }
+  status('Передаю номер и текст в Команды…');
+  window.location.href=base+'&input=text&text='+encodeURIComponent(payload);
+}
+document.getElementById('prepareButton').addEventListener('click',prepareMessage);
 document.getElementById('cancelButton').addEventListener('click',async()=>{
   if(!currentDraft)return;
   const r=await updateStatus('cancelled');
