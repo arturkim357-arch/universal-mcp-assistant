@@ -16,34 +16,36 @@ MCP server for Alice AI's "Действуй!" mode and other MCP clients.
 - Source reading and research workspace tools.
 - PubMed/DOI identity checks, evidence audits and numeric-data audits.
 
-### Free-tier model router
-- `model_router_status`: shows configured providers and model IDs without exposing keys.
-- `ask_ai_model`: sends a prompt to one provider or automatically tries configured providers.
-- `compare_ai_models`: compares two or three provider responses (uses each provider's quota).
+### Zero-cost-first multi-model router
+- `model_router_status`: shows configured providers without exposing keys.
+- `list_free_ai_models`: fetches the live OpenRouter catalog and lists models with $0 input and output pricing.
+- `ask_ai_model`: automatic mode tries OpenRouter's `openrouter/free` router first, then configured Groq/Gemini free-tier APIs. It does not intentionally fall back to a paid OpenRouter model.
+- `compare_ai_models`: compares two or three provider APIs, or two/three explicitly named OpenRouter models after checking their current catalog price is $0.
 
-Supported providers:
-- OpenRouter: OpenAI-compatible endpoint; default model `openrouter/free`.
-- Groq: OpenAI-compatible endpoint; default model `openai/gpt-oss-120b`.
-- Gemini API: native Gemini endpoint; default model `gemini-3.5-flash-lite`.
+OpenRouter's free router automatically selects a currently available free model and can select among different model families (for example DeepSeek, Qwen, Llama, Gemma or NVIDIA models when a free endpoint is listed). The catalog changes over time. A specific Claude or OpenAI/ChatGPT proprietary model is not guaranteed to have a free API endpoint; the router will not pretend that a similarly named open model is Claude or GPT. If a Claude/GPT-family free variant appears in the live catalog, it can be selected only after the $0 price check.
 
-Free availability and model IDs can change. A configured API key does not guarantee a free quota or access to the default model. Check each provider's own console and terms before use. Do not send patient-identifiable, confidential, or otherwise sensitive information to third-party model APIs.
+**Important:** this provides free/open models and provider free tiers, not free access to every proprietary model. Claude API and OpenAI API are normally billed separately from consumer subscriptions. Groq/Gemini quotas and terms depend on the account and may change. The OpenRouter free tier has request limits and models can become unavailable. No software can guarantee unlimited free inference.
 
 ## Configure provider keys on Render
 
-In the Render service's **Environment** settings, add one or more API keys:
+Recommended minimum setup: add `OPENROUTER_API_KEY` as a secret environment variable in Render. This enables the live free-model catalog and the `openrouter/free` route.
+
+Optional additional free-tier fallbacks:
 
 | Variable | Provider | Optional model override |
 | --- | --- | --- |
-| `OPENROUTER_API_KEY` | OpenRouter | `OPENROUTER_MODEL` |
-| `GROQ_API_KEY` | Groq | `GROQ_MODEL` |
-| `GEMINI_API_KEY` | Google Gemini API | `GEMINI_MODEL` |
+| `GROQ_API_KEY` | Groq free tier, subject to account limits | `GROQ_MODEL` |
+| `GEMINI_API_KEY` | Google Gemini free tier, subject to account limits | `GEMINI_MODEL` |
 
-Never put API keys in GitHub files, source code, chat messages, or screenshots. Add the key as a secret environment variable in Render. For the zero-cost starting setup, configure only one provider first; you can add the others later.
+Do not add paid provider keys or paid model IDs if the requirement is strictly zero spend. For OpenRouter, explicit model selection is rejected unless the live catalog confirms $0 prompt and completion pricing (or the ID is a `:free` variant). The automatic route uses `openrouter/free`.
+
+Never put API keys in GitHub files, source code, chat messages, or screenshots. Add keys only as secret environment variables in Render. Do not send patient-identifiable, confidential, or otherwise sensitive medical information to third-party model APIs.
 
 After deployment:
-1. Call `model_router_status` to confirm that the key is detected (the key itself is never returned).
-2. Call `ask_ai_model` with provider `auto` and a harmless test prompt.
-3. If the provider rejects the default model, set its model override to an ID currently available in that provider's free tier.
+1. Call `model_router_status` to confirm which keys are detected.
+2. Call `list_free_ai_models` to inspect currently free model IDs.
+3. Call `ask_ai_model` with provider `auto` and a harmless test prompt.
+4. To compare free models, pass 2–3 catalog model IDs to `compare_ai_models` using its `models` argument.
 
 ## Deploy on Render
 
