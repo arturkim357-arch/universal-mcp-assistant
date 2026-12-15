@@ -345,6 +345,11 @@ def register_sms_bridge(mcp):
         try:
             unsigned = plistlib.dumps(workflow, fmt=plistlib.FMT_XML, sort_keys=False)
             stage = "contact_signing_service"
+            signed_bytes = None
+            signed_file = {}
+            shortcuty_error = None
+
+            # Primary signer: Shortcuty. Some hosting IPs are challenged by Cloudflare.
             signing = requests.post(
                 "https://sign.shortcuty.app/api/v1/sign?response=json",
                 files={
@@ -357,36 +362,65 @@ def register_sms_bridge(mcp):
                 data={"mode": "anyone"},
                 timeout=(10, 90),
             )
-            if signing.status_code >= 400:
-                detail = ""
+            if signing.status_code < 400:
                 try:
-                    upstream = signing.json()
-                    err = upstream.get("error", {}) if isinstance(upstream, dict) else {}
-                    detail = err.get("message", "") if isinstance(err, dict) else str(err)
+                    stage = "parse_signing_response"
+                    signed_payload = signing.json()
+                    signed_file = signed_payload.get("file") or {}
+                    encoded = signed_file.get("content_base64")
+                    if signed_payload.get("success") and encoded:
+                        stage = "decode_signed_file"
+                        signed_bytes = base64.b64decode(encoded, validate=True)
+                    else:
+                        shortcuty_error = "Shortcuty не вернул подписанный файл."
                 except Exception:
-                    detail = signing.text[:240]
-                return JSONResponse(
-                    {"ok": False, "stage": stage, "upstream_status": signing.status_code,
-                     "error": detail or "Сервис подписи отклонил запрос."},
-                    status_code=502,
+                    shortcuty_error = "Shortcuty вернул ответ неизвестного формата."
+            else:
+                shortcuty_error = f"Shortcuty HTTP {signing.status_code}"
+
+            # Fallback signer: RoutineHub HubSign. It expects the XML plist in JSON
+            # and RoutineHub Origin/Referer headers; response is the AEA1 file itself.
+            if not signed_bytes or not signed_bytes.startswith(b"AEA1"):
+                stage = "contact_hubsign"
+                hubsign = requests.post(
+                    "https://hubsign.routinehub.services/sign",
+                    json={
+                        "shortcutName": shortcut_name,
+                        "shortcut": unsigned.decode("utf-8"),
+                    },
+                    headers={
+                        "Content-Type": "application/json",
+                        "User-Agent": "cherri/2.3.0 (SMS Bridge)",
+                        "Origin": "https://routinehub.co",
+                        "Referer": "https://routinehub.co/",
+                    },
+                    timeout=(10, 90),
                 )
-            stage = "parse_signing_response"
-            signed_payload = signing.json()
-            signed_file = signed_payload.get("file") or {}
-            encoded = signed_file.get("content_base64")
-            if not signed_payload.get("success") or not encoded:
+                if hubsign.status_code >= 400:
+                    return JSONResponse(
+                        {
+                            "ok": False,
+                            "stage": stage,
+                            "shortcuty_error": shortcuty_error,
+                            "upstream_status": hubsign.status_code,
+                            "error": "Оба сервиса подписи отклонили запрос.",
+                        },
+                        status_code=502,
+                    )
+                signed_bytes = hubsign.content
+                signed_file = {}
+
+            if not signed_bytes or not signed_bytes.startswith(b"AEA1"):
                 return JSONResponse(
-                    {"ok": False, "error": "Сервис подписи не вернул готовую команду."},
+                    {
+                        "ok": False,
+                        "stage": "validate_signed_file",
+                        "shortcuty_error": shortcuty_error,
+                        "error": "Сервис подписи вернул файл неверного формата.",
+                    },
                     status_code=502,
                 )
 
-            stage = "decode_signed_file"
-            signed_bytes = base64.b64decode(encoded, validate=True)
-            if not signed_bytes.startswith(b"AEA1"):
-                return JSONResponse(
-                    {"ok": False, "error": "Подписанная команда имеет неверный формат."},
-                    status_code=502,
-                )
             expected_input_sha = signed_file.get("input_sha256")
             expected_signed_sha = signed_file.get("signed_sha256")
             actual_input_sha = hashlib.sha256(unsigned).hexdigest()
