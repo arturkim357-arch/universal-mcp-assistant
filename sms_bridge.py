@@ -341,8 +341,10 @@ def register_sms_bridge(mcp):
             "WFWorkflowTypes": ["NCWidget", "WatchKit"],
         }
 
+        stage = "serialize_workflow"
         try:
             unsigned = plistlib.dumps(workflow, fmt=plistlib.FMT_XML, sort_keys=False)
+            stage = "contact_signing_service"
             signing = requests.post(
                 "https://sign.shortcuty.app/api/v1/sign?response=json",
                 files={
@@ -355,7 +357,20 @@ def register_sms_bridge(mcp):
                 data={"mode": "anyone"},
                 timeout=(10, 90),
             )
-            signing.raise_for_status()
+            if signing.status_code >= 400:
+                detail = ""
+                try:
+                    upstream = signing.json()
+                    err = upstream.get("error", {}) if isinstance(upstream, dict) else {}
+                    detail = err.get("message", "") if isinstance(err, dict) else str(err)
+                except Exception:
+                    detail = signing.text[:240]
+                return JSONResponse(
+                    {"ok": False, "stage": stage, "upstream_status": signing.status_code,
+                     "error": detail or "Сервис подписи отклонил запрос."},
+                    status_code=502,
+                )
+            stage = "parse_signing_response"
             signed_payload = signing.json()
             signed_file = signed_payload.get("file") or {}
             encoded = signed_file.get("content_base64")
@@ -365,6 +380,7 @@ def register_sms_bridge(mcp):
                     status_code=502,
                 )
 
+            stage = "decode_signed_file"
             signed_bytes = base64.b64decode(encoded, validate=True)
             if not signed_bytes.startswith(b"AEA1"):
                 return JSONResponse(
@@ -402,8 +418,9 @@ def register_sms_bridge(mcp):
                 {"ok": False, "error": "Сервис подписи не ответил вовремя. Повторите скачивание позже."},
                 status_code=504,
             )
-        except Exception:
+        except Exception as exc:
             return JSONResponse(
-                {"ok": False, "error": "Не удалось создать или подписать команду iPhone."},
+                {"ok": False, "stage": stage, "error_type": type(exc).__name__,
+                 "error": "Сбой при создании или подписании команды iPhone."},
                 status_code=502,
             )
