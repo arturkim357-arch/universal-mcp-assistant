@@ -1,0 +1,133 @@
+# Professional presentation engine
+
+## Purpose
+
+The MCP server exposes a PowerPoint generator for Alice AI and other MCP clients. The generator creates editable .pptx files using python-pptx; it does not call a paid model API. Alice is responsible for researching the topic, planning the narrative, writing slide content, and passing the structured slide data to the tool.
+
+## MCP tools
+
+- list_presentation_designs — lists available visual themes and slide layouts.
+- create_presentation — builds a PowerPoint file and returns a download URL.
+
+The renderer creates a designed cover slide automatically, then adds up to 60 content slides. The default canvas is widescreen 16:9.
+
+## Visual themes
+
+- clinical — light medical palette, teal accents.
+- medical_dark — dark clinical palette.
+- academic — scholarly and research-oriented.
+- tech — programming, software, data and engineering.
+- editorial — magazine-like art direction.
+- swiss — disciplined minimalist grid.
+- midnight, minimal, vibrant, dark, neon, luxury, blueprint, pastel, organic, sunset, brutalist.
+- auto selects a theme from the title.
+
+Aliases: medical/healthcare → clinical; research/scientific → academic; programming/coding/software → tech; corporate → swiss; modern → midnight.
+
+## Layout types
+
+section, statement, bullets, cards, grid, split, comparison, process, timeline, roadmap, diagram, agenda, quote, stats, big_number, hero, image_text, callout, chart, table, matrix, references, closing.
+
+Choose the layout based on the content rather than repeating the same layout. Use one main idea per slide and alternate between visual and textual compositions.
+
+## JSON schema and examples
+
+The slides_json argument is a JSON array. Each object represents one content slide. Example:
+
+~~~json
+[
+  {
+    "type": "section",
+    "heading": "Clinical context",
+    "kicker": "01 / BACKGROUND",
+    "subtitle": "Why this question matters"
+  },
+  {
+    "type": "cards",
+    "heading": "Three principles",
+    "columns": [
+      {"title": "Assess", "text": "Define the clinical question."},
+      {"title": "Verify", "text": "Check current guidance and evidence."},
+      {"title": "Explain", "text": "Translate evidence into a clear decision."}
+    ],
+    "notes": "Speaker notes for the presenter.",
+    "sources": ["Guideline title, year", "DOI or official URL"]
+  },
+  {
+    "type": "chart",
+    "heading": "Illustrative trend",
+    "chart": {
+      "chart_type": "line",
+      "categories": ["2024", "2025", "2026"],
+      "series": [{"name": "Measure", "values": [12, 16, 19]}],
+      "show_values": true,
+      "caption": "Use only verified numeric data."
+    },
+    "source": "Dataset name, year"
+  },
+  {
+    "type": "table",
+    "heading": "Comparison",
+    "headers": ["Approach", "Strength", "Limitation"],
+    "rows": [
+      ["A", "Strength A", "Limitation A"],
+      ["B", "Strength B", "Limitation B"]
+    ]
+  },
+  {
+    "type": "references",
+    "heading": "Selected references",
+    "references": [
+      "Guideline or paper 1. DOI: ...",
+      "Guideline or paper 2. Official URL: ..."
+    ]
+  },
+  {
+    "type": "closing",
+    "heading": "Key conclusion",
+    "subtitle": "One memorable final message"
+  }
+]
+~~~
+
+### Charts
+
+A chart object supports:
+
+- chart_type: column, bar, line, area, pie, or doughnut.
+- categories: 1–24 labels.
+- series: 1–5 objects with name and values; each values array must match the categories length.
+- Optional show_values and caption.
+
+Charts are native PowerPoint objects and remain editable.
+
+### Tables
+
+Use headers (1–7 values) and rows (1–10 rows). Each row must have exactly the same number of cells as headers. Tables remain editable.
+
+### Speaker notes and sources
+
+- Put presenter narration in notes or speaker_notes. It will be written into the PowerPoint Notes pane.
+- Put slide-level citations in source or sources. A short source line is displayed at the bottom of the slide.
+- Use a separate references slide for complete citations.
+
+### Images
+
+image_url must be a publicly reachable HTTPS URL to an image. Local/private IP destinations and URLs containing credentials are rejected. Image embedding is optional; the renderer can build diagrams, charts and visual cards from native PowerPoint shapes alone.
+
+## Content and design standards for Alice
+
+1. Clarify the audience, objective, level of detail, language, and requested slide count before planning the deck when those details materially affect the result.
+2. If the user asks for a comprehensive deck but gives no slide count, use about 20–35 content slides. For a deep-dive module or substantial literature review, 30–50 can be appropriate. Always respect an explicit slide count.
+3. Build a narrative arc: opening question → context → key concepts → evidence or demonstration → interpretation → practical application → limitations → takeaways → references.
+4. Make each slide answer one question. Avoid walls of text. Prefer 2–5 concise points, a meaningful visual, or a single chart/table over dense paragraphs.
+5. Vary layout, rhythm, scale and information density. Use section dividers, big-number slides, diagrams, comparisons, timelines and image-led slides to create a distinctive deck.
+6. For medical content, verify clinical facts, recommendations, doses and numerical values against current primary sources and official guidance. Include publication year/version and DOI or official URL. Never invent references, statistics or clinical recommendations; label uncertain or illustrative material.
+7. For programming content, check current official API/language documentation and version numbers. Use short readable code excerpts and diagrams for architecture, data flow and algorithms.
+8. Keep labels readable when projected. Prefer concise headings and strong contrast. Do not trade legibility for decoration.
+9. Do not expose identifiable patient information. Use de-identified or synthetic examples only.
+10. Generate a real .pptx file for a presentation request; do not stop after returning an outline unless the user asks for an outline.
+
+## File availability
+
+Generated files are stored in the Render instance's temporary directory. The download URL works while that file remains on the running instance; the file can disappear after a restart or redeploy. Download the file promptly after generation.
