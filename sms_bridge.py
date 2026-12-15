@@ -288,7 +288,6 @@ def register_sms_bridge(mcp):
 
         dictionary_id = new_uuid()
         phone_text_id = new_uuid()
-        phone_numbers_id = new_uuid()
         message_text_id = new_uuid()
         send_message_id = new_uuid()
 
@@ -302,10 +301,6 @@ def register_sms_bridge(mcp):
                     "WFDictionaryKey": "phone",
                     "WFInput": output_ref(dictionary_id, "Dictionary"),
                     "UUID": phone_text_id,
-                }),
-                make_action("is.workflow.actions.detect.phonenumber", {
-                    "WFInput": output_ref(phone_text_id, "Dictionary Value"),
-                    "UUID": phone_numbers_id,
                 }),
                 make_action("is.workflow.actions.getvalueforkey", {
                     "WFDictionaryKey": "message",
@@ -321,7 +316,7 @@ def register_sms_bridge(mcp):
                     },
                     "IntentAppIdentifier": "com.apple.MobileSMS",
                     "ShowWhenRun": True,
-                    "WFSendMessageActionRecipients": output_ref(phone_numbers_id, "Phone Numbers"),
+                    "WFSendMessageActionRecipients": output_ref(phone_text_id, "Dictionary Value"),
                     "WFSendMessageContent": text_output_ref(message_text_id, "Dictionary Value"),
                     "UUID": send_message_id,
                 }),
