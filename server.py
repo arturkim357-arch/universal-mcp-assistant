@@ -101,7 +101,8 @@ def search_web(query: str, max_results: int = 5) -> str:
         return f"Поиск временно недоступен: {type(exc).__name__}: {exc}"
 
 
-@mcp.tool()def fetch_webpage(url: str, max_characters: int = 12000) -> str:
+@mcp.tool()
+def fetch_webpage(url: str, max_characters: int = 12000) -> str:
     """Загружает публичную веб-страницу и извлекает основной текст."""
     try:
         safe_url = _validate_public_url(url)
@@ -202,6 +203,7 @@ def extract_key_points(text: str, max_points: int = 7) -> str:
     return "\n".join(f"• {p[:700]}" for p in paragraphs[:limit])
 
 
+
 PRESENTATIONS_DIR = Path("/tmp/universal-mcp-presentations")
 PRESENTATIONS_DIR.mkdir(parents=True, exist_ok=True)
 PUBLIC_BASE_URL = os.environ.get(
@@ -299,7 +301,8 @@ def create_presentation(
             return shape
         def rect(slide, x, y, w, h, fill, radius=False, line=None):
             shape = slide.shapes.add_shape(
-                MSO_SHAPE.ROUNDED_RECTANGLE if radius else MSO_SHAPE.RECTANGLE,                Inches(x), Inches(y), Inches(w), Inches(h))
+                MSO_SHAPE.ROUNDED_RECTANGLE if radius else MSO_SHAPE.RECTANGLE,
+                Inches(x), Inches(y), Inches(w), Inches(h))
             shape.fill.solid(); shape.fill.fore_color.rgb = rgb(fill)
             if line:
                 shape.line.color.rgb = rgb(line)
@@ -398,7 +401,8 @@ def create_presentation(
                     for j, c in enumerate(cols[:n]):
                         x = .72 + j*(cw+gap)
                         rect(slide, x, 2.05, cw, 3.95, p["panel"], radius=True)
-                        rect(slide, x+.22, 2.35, .55, .06, p["accent"] if j%2==0 else p["accent2"])                        add_text(slide, str(c.get("title","")), x+.22, 2.72, cw-.44, .75, 17, p["text"], True)
+                        rect(slide, x+.22, 2.35, .55, .06, p["accent"] if j%2==0 else p["accent2"])
+                        add_text(slide, str(c.get("title","")), x+.22, 2.72, cw-.44, .75, 17, p["text"], True)
                         add_text(slide, str(c.get("text","")), x+.22, 3.55, cw-.44, 1.9, 13, p["muted"], valign=MSO_ANCHOR.TOP)
             elif kind == "split":
                 heading(slide, title_text, kicker)
@@ -497,7 +501,8 @@ def create_presentation(
                         rect(slide, x, 2.65, width-.18, 2.15, p["panel"], radius=True)
                         add_text(slide, f"{j+1:02d}", x+.12, 2.85, width-.42, .35, 12, p["accent"], True, align=PP_ALIGN.CENTER)
                         add_text(slide, str(node), x+.12, 3.35, width-.42, 1.15, 13, p["text"], True, align=PP_ALIGN.CENTER)
-                        if j < n-1:                            add_text(slide, "→", x+width-.22, 3.4, .35, .5, 20, p["accent2"], True, align=PP_ALIGN.CENTER)
+                        if j < n-1:
+                            add_text(slide, "→", x+width-.22, 3.4, .35, .5, 20, p["accent2"], True, align=PP_ALIGN.CENTER)
             elif kind == "closing":
                 add_text(slide, "ГЛАВНОЕ", .9, 1.2, 10.5, .3, 10, p["accent"], True)
                 add_text(slide, title_text or "Спасибо за внимание", .85, 2.0, 11.0, 1.5, 37, p["text"], True, "Aptos Display")
@@ -596,7 +601,8 @@ def generate_image(
         "fashion": "High-end fashion campaign, sophisticated styling, sculptural pose, luxury editorial photography.",
         "macro": "Extreme macro photography, precise micro-textures, shallow depth of field, controlled studio light.",
         "documentary": "Authentic documentary photography, natural available light, candid composition, realistic environment.",
-        "product": "Premium commercial product photography, precise silhouette, tactile materials, controlled reflections.",        "architecture": "Architectural photography, coherent perspective, carefully composed geometry, realistic materials.",
+        "product": "Premium commercial product photography, precise silhouette, tactile materials, controlled reflections.",
+        "architecture": "Architectural photography, coherent perspective, carefully composed geometry, realistic materials.",
         "illustration": "Polished contemporary illustration, expressive shapes, deliberate line quality, cohesive art direction.",
         "storybook": "Whimsical hand-painted storybook illustration, expressive characters, layered painterly detail.",
         "comic": "Professional graphic novel art, confident ink contours, expressive staging, controlled halftone texture.",
@@ -695,7 +701,8 @@ def generate_image(
             return "Получен некорректный или пустой файл изображения."
         filename = f"image-{uuid.uuid4().hex[:12]}.jpg"
         output_path = IMAGES_DIR / filename
-        output_path.write_bytes(image_bytes)        return (
+        output_path.write_bytes(image_bytes)
+        return (
             f"Изображение создано: стиль «{selected_style}», палитра «{selected_palette}», "
             f"композиция «{selected_composition}». Скачать: {PUBLIC_BASE_URL}/image/{filename}"
         )
@@ -793,6 +800,7 @@ def _telegram_add_task_text(task_text):
     })
     _telegram_write_tasks(tasks, sha, repo)
     return f"Задача #{next_id} добавлена."
+
 
 def _telegram_list_tasks_text():
     tasks, _, _ = _telegram_read_tasks()
@@ -893,7 +901,8 @@ async def telegram_webhook(request):
         update = await request.json()
         message = update.get("message") or {}
         sender = message.get("from") or {}
-        chat = message.get("chat") or {}        text_value = (message.get("text") or "").strip()
+        chat = message.get("chat") or {}
+        text_value = (message.get("text") or "").strip()
         if int(sender.get("id", 0)) != allowed_id or not chat.get("id"):
             return JSONResponse({"ok": True})
         if not text_value:
