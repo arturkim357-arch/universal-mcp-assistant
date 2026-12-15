@@ -19,7 +19,7 @@ MCP server for Alice AI's "Действуй!" mode and other MCP clients.
 ### Zero-cost-first multi-model router
 - `model_router_status`: shows configured providers without exposing keys.
 - `list_free_ai_models`: fetches the live OpenRouter catalog and lists models with $0 input and output pricing.
-- `ask_ai_model`: automatic mode tries OpenRouter's `openrouter/free` router first, then configured Groq/Gemini free-tier APIs. It does not intentionally fall back to a paid OpenRouter model.
+- `ask_ai_model`: strict `auto` mode uses only OpenRouter's `openrouter/free` router. Groq/Gemini can be called only when explicitly selected; account billing settings and free quotas may vary.
 - `compare_ai_models`: compares two or three provider APIs, or two/three explicitly named OpenRouter models after checking their current catalog price is $0.
 
 OpenRouter's free router automatically selects a currently available free model and can select among different model families (for example DeepSeek, Qwen, Llama, Gemma or NVIDIA models when a free endpoint is listed). The catalog changes over time. A specific Claude or OpenAI/ChatGPT proprietary model is not guaranteed to have a free API endpoint; the router will not pretend that a similarly named open model is Claude or GPT. If a Claude/GPT-family free variant appears in the live catalog, it can be selected only after the $0 price check.
@@ -28,7 +28,7 @@ OpenRouter's free router automatically selects a currently available free model 
 
 ## Configure provider keys on Render
 
-Recommended minimum setup: add `OPENROUTER_API_KEY` as a secret environment variable in Render. This enables the live free-model catalog and the `openrouter/free` route.
+Recommended minimum setup: add `OPENROUTER_API_KEY` as a secret environment variable in Render. This enables the live free-model catalog and the `openrouter/free` route. Automatic mode deliberately does not call Groq/Gemini, because their account-level billing configuration cannot be verified by this server.
 
 Optional additional free-tier fallbacks:
 
@@ -45,7 +45,7 @@ After deployment:
 1. Call `model_router_status` to confirm which keys are detected.
 2. Call `list_free_ai_models` to inspect currently free model IDs.
 3. Call `ask_ai_model` with provider `auto` and a harmless test prompt.
-4. To compare free models, pass 2–3 catalog model IDs to `compare_ai_models` using its `models` argument.
+4. To compare free models, pass 2–3 catalog model IDs to `compare_ai_models` using its `models` argument. Groq/Gemini are not part of strict zero-spend auto routing.
 
 ## Deploy on Render
 
