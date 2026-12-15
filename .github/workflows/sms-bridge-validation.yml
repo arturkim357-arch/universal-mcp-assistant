@@ -17,7 +17,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Check Python syntax
-        run: python -m compileall -q server.py sms_bridge.py
+        run: python -m compileall -q server.py sms_bridge.py image_input_probe.py
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
