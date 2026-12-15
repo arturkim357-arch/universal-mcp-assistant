@@ -1,25 +1,66 @@
 # Universal MCP Assistant
 
-Starter MCP server for Alice AI's "Действуй!" mode and other MCP clients.
+MCP server for Alice AI's "Действуй!" mode and other MCP clients.
 
 ## Tools
+
+### General
 - `search_web`: internet search (DuckDuckGo).
 - `fetch_webpage`: extracts text from public HTML/text pages; blocks local/private IP targets.
 - `calculate`: restricted arithmetic evaluator.
 - `get_current_datetime`: current UTC timestamp.
-- `extract_key_points`: extracts the first text paragraphs; it is not AI summarization.
+- `extract_key_points`: extracts text paragraphs; it is not AI summarization.
+
+### Research
+- Multi-source scholarly search across OpenAlex, Crossref, Europe PMC and the web.
+- Source reading and research workspace tools.
+- PubMed/DOI identity checks, evidence audits and numeric-data audits.
+
+### Zero-cost-first multi-model router
+- `model_router_status`: shows configured providers without exposing keys.
+- `list_free_ai_models`: fetches the live OpenRouter catalog and lists models with $0 input and output pricing.
+- `ask_ai_model`: strict `auto` mode uses only OpenRouter's `openrouter/free` router. Groq/Gemini can be called only when explicitly selected; account billing settings and free quotas may vary.
+- `compare_ai_models`: compares two or three provider APIs, or two/three explicitly named OpenRouter models after checking their current catalog price is $0.
+
+OpenRouter's free router automatically selects a currently available free model and can select among different model families (for example DeepSeek, Qwen, Llama, Gemma or NVIDIA models when a free endpoint is listed). The catalog changes over time. A specific Claude or OpenAI/ChatGPT proprietary model is not guaranteed to have a free API endpoint; the router will not pretend that a similarly named open model is Claude or GPT. If a Claude/GPT-family free variant appears in the live catalog, it can be selected only after the $0 price check.
+
+**Important:** this provides free/open models and provider free tiers, not free access to every proprietary model. Claude API and OpenAI API are normally billed separately from consumer subscriptions. Groq/Gemini quotas and terms depend on the account and may change. The OpenRouter free tier has request limits and models can become unavailable. No software can guarantee unlimited free inference.
+
+## Configure provider keys on Render
+
+Recommended minimum setup: add `OPENROUTER_API_KEY` as a secret environment variable in Render. This enables the live free-model catalog and the `openrouter/free` route. Automatic mode deliberately does not call Groq/Gemini, because their account-level billing configuration cannot be verified by this server.
+
+Optional additional free-tier fallbacks:
+
+| Variable | Provider | Optional model override |
+| --- | --- | --- |
+| `GROQ_API_KEY` | Groq free tier, subject to account limits | `GROQ_MODEL` |
+| `GEMINI_API_KEY` | Google Gemini free tier, subject to account limits | `GEMINI_MODEL` |
+
+Do not add paid provider keys or paid model IDs if the requirement is strictly zero spend. For OpenRouter, explicit model selection is rejected unless the live catalog confirms $0 prompt and completion pricing (or the ID is a `:free` variant). The automatic route uses `openrouter/free`.
+
+Never put API keys in GitHub files, source code, chat messages, or screenshots. Add keys only as secret environment variables in Render. Do not send patient-identifiable, confidential, or otherwise sensitive medical information to third-party model APIs.
+
+After deployment:
+1. Call `model_router_status` to confirm which keys are detected.
+2. Call `list_free_ai_models` to inspect currently free model IDs.
+3. Call `ask_ai_model` with provider `auto` and a harmless test prompt.
+4. To compare free models, pass 2–3 catalog model IDs to `compare_ai_models` using its `models` argument. Groq/Gemini are not part of strict zero-spend auto routing.
 
 ## Deploy on Render
-1. Create a **New Web Service** and connect this repository.
-2. Use the included `render.yaml` settings (Python, `pip install -r requirements.txt`, `python server.py`).
-3. After successful deployment, check `https://YOUR-SERVICE.onrender.com/health`.
+
+1. Connect this repository to a Render Web Service.
+2. Use `render.yaml` (Python, `pip install -r requirements.txt`, `python server.py`).
+3. Check `https://YOUR-SERVICE.onrender.com/health`.
 4. MCP endpoint: `https://YOUR-SERVICE.onrender.com/mcp`.
-5. In Alice AI, add a plugin and select **Streamable HTTP** if the additional connection settings are shown.
+5. In Alice AI, add the plugin using the transport supported by the current Alice integration.
 
 ## Limitations and safety
-- This starter has no LLM API key and does not generate AI summaries.
-- No access to local files, private accounts, or patient records.
+
+- The model router is a connector to external model APIs; it does not replace Alice's underlying model.
+- Free API plans have rate limits, may change, and do not provide an uptime guarantee.
+- This server does not have access to local files, private accounts, or patient records.
 - Do not send confidential patient information, credentials, or API keys.
 - Render Free services can sleep when idle.
-- Successful deployment does not by itself guarantee acceptance by Alice; the MCP endpoint must be tested in Alice's plugin form.
+- Successful deployment does not by itself guarantee acceptance by Alice; test the MCP endpoint in Alice's plugin form.
 - Not a medical device or clinical decision-support system.
