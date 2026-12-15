@@ -15,7 +15,6 @@ from io import BytesIO
 from pathlib import Path
 from urllib.parse import urlparse
 
-import requests
 
 PRESENTATIONS_DIR = Path("/tmp/universal-mcp-presentations")
 PRESENTATIONS_DIR.mkdir(parents=True, exist_ok=True)
@@ -68,6 +67,7 @@ def _pick_design(title: str, design: str) -> str:
         "software": "tech",
         "corporate": "swiss",
         "modern": "midnight",
+        "clinical_editorial": "clinical",
     }
     requested = aliases.get(requested, requested)
     if requested == "auto":
@@ -217,6 +217,7 @@ def _add_image(slide, url, x, y, w, h):
     if not url:
         return False
     try:
+        import requests
         from PIL import Image
 
         safe_url = _safe_public_image_url(url)
@@ -479,7 +480,7 @@ def _render_content_slide(prs, item, number, palette):
                 dot.line.fill.background()
                 _add_text(slide, f"{j+1:02d}", cx - .28, 2.45, .56, .35, 11, palette["accent"], True,
                           align=PP_ALIGN.CENTER)
-                label = step.get("title", "") + ("\n" + step.get("text", "") if step.get("text") else "") if isinstance(step, dict) else str(step)
+                label = str(step.get("title", "")) + ("\n" + str(step.get("text", "")) if step.get("text") else "") if isinstance(step, dict) else str(step)
                 _add_text(slide, label, cx - gap * .43, 3.85, gap * .86, 1.75, 13,
                           palette["text"], True, align=PP_ALIGN.CENTER, valign=MSO_ANCHOR.TOP)
     elif kind == "quote":
