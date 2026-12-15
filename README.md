@@ -16,6 +16,13 @@ MCP server for Alice AI's "Действуй!" mode and other MCP clients.
 - Source reading and research workspace tools.
 - PubMed/DOI identity checks, evidence audits and numeric-data audits.
 
+### Presentations
+- `list_presentation_designs`: lists visual themes and slide compositions.
+- `create_presentation`: creates editable 16:9 PowerPoint files with up to 60 content slides plus a cover.
+- Supports native editable charts and tables, process diagrams, timelines, cards, comparison slides, speaker notes, source footnotes, and references slides.
+- Uses `python-pptx`; no paid AI API is required for file generation. Public HTTPS image URLs are optional; vector shapes and native PowerPoint objects can be used without external images.
+- Generated files are served from the running Render instance's temporary storage. Download the file promptly; links can expire after an instance restart.
+
 ### Zero-cost-first multi-model router
 - `model_router_status`: shows configured providers without exposing keys.
 - `list_free_ai_models`: fetches the live OpenRouter catalog and lists models with $0 input and output pricing.
