@@ -121,7 +121,7 @@ def _gemini_request(prompt, system, model, max_tokens, temperature):
     selected_model = model or configured_model
     url = PROVIDERS["gemini"]["url"].format(model=quote(selected_model, safe=""))
     payload = {
-        "system_instruction": {"parts": [{"text": system}]},
+        "systemInstruction": {"parts": [{"text": system}]},
         "contents": [{"role": "user", "parts": [{"text": prompt}]}],
         "generationConfig": {
             "maxOutputTokens": max_tokens,
