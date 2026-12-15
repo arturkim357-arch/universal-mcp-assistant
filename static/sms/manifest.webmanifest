@@ -1,0 +1,11 @@
+{
+  "id": "/sms/app",
+  "name": "SMS Bridge",
+  "short_name": "SMS Bridge",
+  "start_url": "/sms/app",
+  "scope": "/sms/",
+  "display": "standalone",
+  "background_color": "#f3f5f8",
+  "theme_color": "#172033",
+  "lang": "ru"
+}
