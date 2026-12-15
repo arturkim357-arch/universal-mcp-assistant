@@ -43,6 +43,10 @@ register_review_tools(mcp)
 # Free-tier multi-provider LLM router (API keys are configured as server env vars).
 from model_router import register_model_router_tools
 register_model_router_tools(mcp)
+
+# Redis-backed iPhone SMS draft bridge.
+from sms_bridge import register_sms_bridge
+register_sms_bridge(mcp)
 USER_AGENT = "UniversalMCPAssistant/0.1 (+https://github.com/arturkim357-arch/universal-mcp-assistant)"
 MAX_PAGE_BYTES = 1_000_000
 

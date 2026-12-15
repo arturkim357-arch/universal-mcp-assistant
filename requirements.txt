@@ -5,3 +5,4 @@ beautifulsoup4>=4.13,<5
 ddgs>=9,<10
 python-pptx>=1.0,<2
 pypdf>=5,<7
+pywebpush>=2,<3

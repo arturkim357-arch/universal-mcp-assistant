@@ -1,0 +1,38 @@
+name: SMS Bridge syntax checks
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [feature/ios-sms-bridge]
+
+jobs:
+  syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check Python syntax
+        run: python -m compileall -q server.py sms_bridge.py
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Check service worker JavaScript
+        run: node --check static/sms/sw.js
+      - name: Extract and check PWA JavaScript
+        run: |
+          python - <<'PY'
+          import re
+          from pathlib import Path
+          html = Path("static/sms/index.html").read_text(encoding="utf-8")
+          scripts = re.findall(r"<script>(.*?)</script>", html, flags=re.S)
+          if len(scripts) != 1:
+              raise SystemExit("Expected exactly one inline application script")
+          Path("/tmp/sms-bridge-app.js").write_text(scripts[0], encoding="utf-8")
+          PY
+          node --check /tmp/sms-bridge-app.js

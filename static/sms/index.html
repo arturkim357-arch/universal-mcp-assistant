@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#172033">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <link rel="manifest" href="/sms/manifest.webmanifest">
+  <title>SMS Bridge</title>
+  <style>
+    :root{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#172033;background:#f3f5f8}
+    body{margin:0;padding:24px 16px calc(32px + env(safe-area-inset-bottom));max-width:620px;margin-inline:auto}
+    h1{font-size:27px;margin:8px 0} p{line-height:1.45;color:#526078}
+    section{background:white;border:1px solid #e1e6ed;border-radius:16px;padding:18px;margin:16px 0}
+    input,button{box-sizing:border-box;width:100%;font:inherit;border-radius:10px;padding:13px;margin-top:10px}
+    input{border:1px solid #cbd3df;background:white}
+    button{border:0;background:#1f5fbf;color:white;font-weight:600}
+    button.secondary{background:#e8edf5;color:#172033}
+    button.danger{background:#9e3434}
+    button:disabled{opacity:.5}
+    .muted{font-size:14px;color:#66738a}
+    .value{white-space:pre-wrap;overflow-wrap:anywhere;background:#f5f7fa;padding:12px;border-radius:9px}
+    #draft{display:none}
+    #status{min-height:24px;font-size:14px}
+    .warning{background:#fff7e6;border-color:#f0d9a8}
+  </style>
+</head>
+<body>
+  <h1>SMS Bridge</h1>
+  <p>Подготовка SMS через iPhone. Сообщение не отправляется автоматически: проверьте адресата и текст в «Сообщениях» и нажмите «Отправить» самостоятельно.</p>
+  <section id="setup">
+    <h2>Привязка iPhone</h2>
+    <p class="muted">Сначала добавьте эту страницу на экран «Домой» через меню Safari → «Поделиться» → «На экран Домой». Затем откройте приложение с экрана «Домой».</p>
+    <label for="pairCode">Одноразовый код из Алисы</label>
+    <input id="pairCode" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="8 цифр">
+    <button id="pairButton">Разрешить уведомления и привязать iPhone</button>
+  </section>
+  <section id="draft">
+    <h2>Черновик SMS</h2>
+    <p class="muted">Проверьте номер и сообщение перед переходом в «Сообщения».</p>
+    <strong>Получатель</strong><div class="value" id="phone"></div>
+    <strong>Текст</strong><div class="value" id="message"></div>
+    <button id="prepareButton">Подготовить в «Сообщениях»</button>
+    <button class="secondary" id="cancelButton">Отменить черновик</button>
+    <button class="secondary" id="confirmButton">Я нажал «Отправить» в «Сообщениях»</button>
+    <p class="muted">Подтверждение фиксирует только ваше действие. Оно не подтверждает доставку SMS.</p>
+  </section>
+  <section class="warning">
+    <strong>Важно</strong>
+    <p class="muted">Не используйте экран блокировки для просмотра содержания SMS. Уведомления не содержат номера или текста сообщения. Черновики автоматически истекают через 10 минут.</p>
+  </section>
+  <div id="status" role="status" aria-live="polite"></div>
+<script>
+const statusEl = document.getElementById('status');
+const setupEl = document.getElementById('setup');
+const draftEl = document.getElementById('draft');
+let currentDraft = null;
+let currentToken = null;
+function status(text){statusEl.textContent=text;}
+function b64ToBytes(value){
+  const padding='='.repeat((4-value.length%4)%4);
+  const base=(value+padding).replace(/-/g,'+').replace(/_/g,'/');
+  const raw=atob(base);
+  return Uint8Array.from(raw,c=>c.charCodeAt(0));
+}
+async function pairDevice(){
+  try{
+    if(!('serviceWorker' in navigator) || !('PushManager' in window)){status('Этот браузер не поддерживает Web Push.');return;}
+    const standalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+    if(!standalone){status('Сначала добавьте страницу на экран «Домой» и откройте её оттуда.');return;}
+    const code=document.getElementById('pairCode').value.trim();
+    if(!/^\d{8}$/.test(code)){status('Введите восьмизначный код из Алисы.');return;}
+    const permission=await Notification.requestPermission();
+    if(permission!=='granted'){status('Разрешение на уведомления не предоставлено.');return;}
+    const registration=await navigator.serviceWorker.register('/sms/sw.js');
+    await navigator.serviceWorker.ready;
+    const cfgResponse=await fetch('/sms/api/config');
+    if(!cfgResponse.ok) throw new Error('Не удалось получить настройки push.');
+    const cfg=await cfgResponse.json();
+    let subscription=await registration.pushManager.getSubscription();
+    if(!subscription){
+      subscription=await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64ToBytes(cfg.publicKey)});
+    }
+    const response=await fetch('/sms/api/pair',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code,subscription:subscription.toJSON()})});
+    const result=await response.json();
+    if(!response.ok) throw new Error(result.error||'Не удалось привязать iPhone.');
+    status('iPhone привязан. Теперь Алиса может присылать сюда черновики SMS.');
+  }catch(error){status(error.message||'Ошибка привязки.');}
+}
+async function loadDraft(){
+  const params=new URLSearchParams(location.hash.slice(1));
+  const id=params.get('draft');
+  const token=params.get('token');
+  if(!id||!token)return;
+  currentDraft=id;currentToken=token;
+  try{
+    const response=await fetch('/sms/api/draft/'+encodeURIComponent(id),{headers:{'Authorization':'Bearer '+token}});
+    const data=await response.json();
+    if(!response.ok)throw new Error(data.error||'Черновик недоступен.');
+    document.getElementById('phone').textContent=data.phone;
+    document.getElementById('message').textContent=data.message;
+    setupEl.style.display='none';draftEl.style.display='block';
+    status('Черновик загружен. Проверьте адресата и текст.');
+  }catch(error){status(error.message||'Не удалось открыть черновик.');}
+}
+function updateStatus(value){
+  return fetch('/sms/api/draft/'+encodeURIComponent(currentDraft)+'/status',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+currentToken},body:JSON.stringify({status:value})});
+}
+document.getElementById('pairButton').addEventListener('click',pairDevice);
+async function prepareMessage(){
+  const phone=document.getElementById('phone').textContent.trim();
+  const message=document.getElementById('message').textContent;
+  if(!phone || !message){status('В черновике отсутствует номер или текст.');return;}
+  const payload=JSON.stringify({phone,message});
+  const shortcut='Алиса — отправка сообщений';
+  const base='shortcuts://run-shortcut?name='+encodeURIComponent(shortcut);
+  // Pass the JSON payload directly as Shortcut Text input.
+  // The shortcut must begin with "Get Dictionary from Shortcut Input".
+  status('Передаю номер и текст в Команды…');
+  window.location.href=base+'&input=text&text='+encodeURIComponent(payload);
+}
+document.getElementById('prepareButton').addEventListener('click',prepareMessage);
+document.getElementById('cancelButton').addEventListener('click',async()=>{
+  if(!currentDraft)return;
+  const r=await updateStatus('cancelled');
+  if(r.ok){draftEl.style.display='none';status('Черновик отменён.');}
+  else status('Не удалось отменить черновик.');
+});
+document.getElementById('confirmButton').addEventListener('click',async()=>{
+  if(!currentDraft)return;
+  const r=await updateStatus('user_confirmed_sent');
+  if(r.ok){draftEl.style.display='none';status('Ваше подтверждение сохранено. Доставка SMS не проверялась.');}
+  else status('Не удалось сохранить подтверждение.');
+});
+loadDraft();
+</script>
+</body>
+</html>
