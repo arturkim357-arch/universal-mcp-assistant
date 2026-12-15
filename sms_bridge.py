@@ -75,7 +75,7 @@ def register_sms_bridge(mcp):
     def sms_create_pairing_code() -> str:
         """Создаёт одноразовый код на 5 минут для привязки одного iPhone к SMS Bridge."""
         try:
-            code = f"{secrets.randbelow(1_000_000):06d}"
+            code = f"{secrets.randbelow(100_000_000):08d}"
             _redis("SET", f"sms:pair:{code}", "1", "EX", PAIR_TTL_SECONDS)
             return (
                 f"Код привязки iPhone: {code}. Срок действия — 5 минут. "
@@ -83,6 +83,15 @@ def register_sms_bridge(mcp):
             )
         except Exception:
             return "Не удалось создать код привязки. Проверьте настройки Redis в Render."
+
+    @mcp.tool()
+    def sms_unpair_device() -> str:
+        """Отвязывает зарегистрированный iPhone от SMS Bridge по явному запросу пользователя."""
+        try:
+            _redis("DEL", "sms:device")
+            return "iPhone отвязан от SMS Bridge."
+        except Exception:
+            return "Не удалось отвязать iPhone."
 
     @mcp.tool()
     def create_sms_draft(phone_number: str, message: str) -> str:
@@ -135,10 +144,16 @@ def register_sms_bridge(mcp):
             keys = subscription.get("keys", {})
             if not isinstance(endpoint, str) or not endpoint.startswith("https://") or not isinstance(keys, dict) or not keys.get("p256dh") or not keys.get("auth"):
                 return JSONResponse({"ok": False, "error": "Некорректная push-подписка."}, status_code=400)
+            if _redis("GET", "sms:device"):
+                return JSONResponse({"ok": False, "error": "Устройство уже привязано. Сначала отвяжите его через Алису."}, status_code=409)
+            attempts = int(_redis("INCR", "sms:pair:attempts") or 0)
+            if attempts == 1:
+                _redis("EXPIRE", "sms:pair:attempts", PAIR_TTL_SECONDS)
+            if attempts > 10:
+                return JSONResponse({"ok": False, "error": "Слишком много попыток. Повторите позже."}, status_code=429)
             key = f"sms:pair:{code}"
-            if not _redis("GET", key):
+            if not _redis("GETDEL", key):
                 return JSONResponse({"ok": False, "error": "Код недействителен или истёк."}, status_code=403)
-            _redis("DEL", key)
             _redis("SET", "sms:device", json.dumps(subscription))
             return JSONResponse({"ok": True})
         except Exception:
