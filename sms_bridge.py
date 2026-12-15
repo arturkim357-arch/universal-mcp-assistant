@@ -8,6 +8,7 @@ import json
 import os
 import re
 import secrets
+from pathlib import Path
 from datetime import datetime, timezone
 
 import requests
@@ -191,9 +192,28 @@ def register_sms_bridge(mcp):
         except Exception:
             return JSONResponse({"ok": False, "error": "Не удалось обновить статус."}, status_code=500)
 
+    @mcp.custom_route("/sms/api/config", methods=["GET"])
+    async def sms_public_config(request):
+        try:
+            cfg = _config()
+            return JSONResponse({"publicKey": cfg["vapid_public"]})
+        except Exception:
+            return JSONResponse({"error": "SMS Bridge не настроен."}, status_code=503)
+
     @mcp.custom_route("/sms/app", methods=["GET"])
-    async def sms_app_placeholder(request):
-        return PlainTextResponse(
-            "SMS Bridge API is installed. The iPhone web app will be added in the next phase.",
-            status_code=200,
-        )
+    async def sms_app(request):
+        from starlette.responses import FileResponse
+        path = Path(__file__).parent / "static" / "sms" / "index.html"
+        return FileResponse(str(path), media_type="text/html; charset=utf-8")
+
+    @mcp.custom_route("/sms/sw.js", methods=["GET"])
+    async def sms_service_worker(request):
+        from starlette.responses import FileResponse
+        path = Path(__file__).parent / "static" / "sms" / "sw.js"
+        return FileResponse(str(path), media_type="application/javascript")
+
+    @mcp.custom_route("/sms/manifest.webmanifest", methods=["GET"])
+    async def sms_manifest(request):
+        from starlette.responses import FileResponse
+        path = Path(__file__).parent / "static" / "sms" / "manifest.webmanifest"
+        return FileResponse(str(path), media_type="application/manifest+json")
