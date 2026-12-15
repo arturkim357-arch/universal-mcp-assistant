@@ -232,3 +232,178 @@ def register_sms_bridge(mcp):
         from starlette.responses import FileResponse
         path = Path(__file__).parent / "static" / "sms" / "manifest.webmanifest"
         return FileResponse(str(path), media_type="application/manifest+json")
+
+
+    @mcp.custom_route("/sms/shortcut", methods=["GET"])
+    async def sms_download_shortcut(request):
+        """Build and sign the ready-to-import iPhone Shortcut; contains no user data."""
+        import base64
+        import hashlib
+        import plistlib
+        import uuid
+        from urllib.parse import quote
+        from starlette.responses import Response
+
+        shortcut_name = "Алиса — отправка сообщений"
+
+        def new_uuid():
+            return str(uuid.uuid4()).upper()
+
+        def output_ref(action_uuid, output_name):
+            return {
+                "Value": {
+                    "OutputUUID": action_uuid,
+                    "Type": "ActionOutput",
+                    "OutputName": output_name,
+                },
+                "WFSerializationType": "WFTextTokenAttachment",
+            }
+
+        def shortcut_input_ref():
+            return {
+                "Value": {"Type": "ExtensionInput"},
+                "WFSerializationType": "WFTextTokenAttachment",
+            }
+
+        def text_output_ref(action_uuid, output_name):
+            return {
+                "Value": {
+                    "attachmentsByRange": {
+                        "{0, 1}": {
+                            "OutputUUID": action_uuid,
+                            "Type": "ActionOutput",
+                            "OutputName": output_name,
+                        }
+                    },
+                    "string": "\\ufffc",
+                },
+                "WFSerializationType": "WFTextTokenString",
+            }
+
+        def make_action(identifier, parameters):
+            return {
+                "WFWorkflowActionIdentifier": identifier,
+                "WFWorkflowActionParameters": parameters,
+            }
+
+        dictionary_id = new_uuid()
+        phone_text_id = new_uuid()
+        phone_numbers_id = new_uuid()
+        message_text_id = new_uuid()
+        send_message_id = new_uuid()
+
+        workflow = {
+            "WFWorkflowActions": [
+                make_action("is.workflow.actions.detect.dictionary", {
+                    "WFInput": shortcut_input_ref(),
+                    "UUID": dictionary_id,
+                }),
+                make_action("is.workflow.actions.getvalueforkey", {
+                    "WFDictionaryKey": "phone",
+                    "WFInput": output_ref(dictionary_id, "Dictionary"),
+                    "UUID": phone_text_id,
+                }),
+                make_action("is.workflow.actions.detect.phonenumber", {
+                    "WFInput": output_ref(phone_text_id, "Dictionary Value"),
+                    "UUID": phone_numbers_id,
+                }),
+                make_action("is.workflow.actions.getvalueforkey", {
+                    "WFDictionaryKey": "message",
+                    "WFInput": output_ref(dictionary_id, "Dictionary"),
+                    "UUID": message_text_id,
+                }),
+                make_action("is.workflow.actions.sendmessage", {
+                    "IntentAppDefinition": {
+                        "BundleIdentifier": "com.apple.MobileSMS",
+                        "IntentClassName": "INSendMessageIntent",
+                        "Name": "Messages",
+                        "TeamIdentifier": "0000000000",
+                    },
+                    "IntentAppIdentifier": "com.apple.MobileSMS",
+                    "ShowWhenRun": True,
+                    "WFSendMessageActionRecipients": output_ref(phone_numbers_id, "Phone Numbers"),
+                    "WFSendMessageContent": text_output_ref(message_text_id, "Dictionary Value"),
+                    "UUID": send_message_id,
+                }),
+            ],
+            "WFWorkflowClientRelease": "2.0",
+            "WFWorkflowClientVersion": "700",
+            "WFWorkflowHasOutputFallback": False,
+            "WFWorkflowHasShortcutInputVariables": True,
+            "WFWorkflowIcon": {
+                "WFWorkflowIconGlyphNumber": 59511,
+                "WFWorkflowIconImageData": b"",
+                "WFWorkflowIconStartColor": 431817727,
+            },
+            "WFWorkflowImportQuestions": [],
+            "WFWorkflowInputContentItemClasses": ["WFStringContentItem"],
+            "WFWorkflowName": shortcut_name,
+            "WFWorkflowTypes": ["NCWidget", "WatchKit"],
+        }
+
+        try:
+            unsigned = plistlib.dumps(workflow, fmt=plistlib.FMT_XML, sort_keys=False)
+            signing = requests.post(
+                "https://sign.shortcuty.app/api/v1/sign?response=json",
+                files={
+                    "file": (
+                        shortcut_name + ".shortcut",
+                        unsigned,
+                        "application/octet-stream",
+                    )
+                },
+                data={"mode": "anyone"},
+                timeout=(10, 90),
+            )
+            signing.raise_for_status()
+            signed_payload = signing.json()
+            signed_file = signed_payload.get("file") or {}
+            encoded = signed_file.get("content_base64")
+            if not signed_payload.get("success") or not encoded:
+                return JSONResponse(
+                    {"ok": False, "error": "Сервис подписи не вернул готовую команду."},
+                    status_code=502,
+                )
+
+            signed_bytes = base64.b64decode(encoded, validate=True)
+            if not signed_bytes.startswith(b"AEA1"):
+                return JSONResponse(
+                    {"ok": False, "error": "Подписанная команда имеет неверный формат."},
+                    status_code=502,
+                )
+            expected_input_sha = signed_file.get("input_sha256")
+            expected_signed_sha = signed_file.get("signed_sha256")
+            actual_input_sha = hashlib.sha256(unsigned).hexdigest()
+            actual_signed_sha = hashlib.sha256(signed_bytes).hexdigest()
+            if expected_input_sha and expected_input_sha != actual_input_sha:
+                return JSONResponse(
+                    {"ok": False, "error": "Не совпала контрольная сумма исходной команды."},
+                    status_code=502,
+                )
+            if expected_signed_sha and expected_signed_sha != actual_signed_sha:
+                return JSONResponse(
+                    {"ok": False, "error": "Не совпала контрольная сумма подписанной команды."},
+                    status_code=502,
+                )
+
+            filename = quote(shortcut_name + ".shortcut")
+            return Response(
+                content=signed_bytes,
+                media_type="application/octet-stream",
+                headers={
+                    "Content-Disposition": f"attachment; filename*=UTF-8''{filename}",
+                    "Cache-Control": "no-store",
+                    "X-Shortcut-Format": "AEA1",
+                    "X-Shortcut-SHA256": actual_signed_sha,
+                },
+            )
+        except requests.Timeout:
+            return JSONResponse(
+                {"ok": False, "error": "Сервис подписи не ответил вовремя. Повторите скачивание позже."},
+                status_code=504,
+            )
+        except Exception:
+            return JSONResponse(
+                {"ok": False, "error": "Не удалось создать или подписать команду iPhone."},
+                status_code=502,
+            )
