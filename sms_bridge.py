@@ -275,7 +275,7 @@ def register_sms_bridge(mcp):
                             "OutputName": output_name,
                         }
                     },
-                    "string": "\\ufffc",
+                    "string": "\ufffc",
                 },
                 "WFSerializationType": "WFTextTokenString",
             }
