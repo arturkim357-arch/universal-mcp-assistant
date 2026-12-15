@@ -138,7 +138,7 @@ def register_sms_bridge(mcp):
             data = await request.json()
             code = str(data.get("code", "")).strip()
             subscription = data.get("subscription")
-            if not re.fullmatch(r"\d{6}", code) or not isinstance(subscription, dict):
+            if not re.fullmatch(r"\d{8}", code) or not isinstance(subscription, dict):
                 return JSONResponse({"ok": False, "error": "Некорректный код или подписка."}, status_code=400)
             endpoint = subscription.get("endpoint", "")
             keys = subscription.get("keys", {})
