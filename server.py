@@ -547,34 +547,133 @@ IMAGES_DIR.mkdir(parents=True, exist_ok=True)
 
 
 @mcp.tool()
-def generate_image(prompt: str, style: str = "editorial", steps: int = 4) -> str:
-    """Создаёт изображение по описанию через Cloudflare Workers AI. Возвращает ссылку на JPEG. Стиль: editorial, photorealistic, cinematic, illustration, 3d, medical, poster, pinterest."""
+def list_image_styles() -> str:
+    """Показывает каталог художественных стилей и цветовых направлений генератора изображений."""
+    styles = {
+        "Фотография": ["photorealistic", "cinematic", "fashion", "macro", "documentary", "product", "architecture"],
+        "Живопись": ["oil_painting", "watercolor", "gouache", "acrylic", "impressionism", "expressionism", "classical_painting"],
+        "Иллюстрация": ["editorial", "illustration", "storybook", "comic", "manga", "anime", "flat_vector", "line_art"],
+        "Дизайн": ["poster", "art_deco", "bauhaus", "minimalism", "surrealism", "concept_art", "fantasy", "pixel_art"],
+        "Объём и материалы": ["3d", "clay_3d", "isometric", "paper_cut", "origami", "neon", "vintage_film"],
+    }
+    palettes = ["auto", "warm", "cool", "pastel", "earth", "monochrome", "vivid", "jewel", "neon", "muted"]
+    return "СТИЛИ\\n" + "\\n".join(f"{category}: {', '.join(items)}" for category, items in styles.items()) + "\\n\\nПАЛИТРЫ: " + ", ".join(palettes)
+
+
+@mcp.tool()
+def generate_image(
+    prompt: str,
+    style: str = "editorial",
+    palette: str = "auto",
+    composition: str = "balanced",
+    steps: int = 8,
+) -> str:
+    """Создаёт изображение через Cloudflare Workers AI FLUX.1 schnell.
+    style: photorealistic, cinematic, fashion, macro, documentary, product, architecture,
+    editorial, illustration, storybook, comic, manga, anime, flat_vector, line_art,
+    oil_painting, watercolor, gouache, acrylic, impressionism, expressionism,
+    classical_painting, poster, art_deco, bauhaus, minimalism, surrealism, concept_art,
+    fantasy, pixel_art, 3d, clay_3d, isometric, paper_cut, origami, neon, vintage_film.
+    palette: auto, warm, cool, pastel, earth, monochrome, vivid, jewel, neon, muted.
+    composition: balanced, centered, rule_of_thirds, close_up, wide, symmetrical, dynamic.
+    """
     account_id = os.environ.get("CLOUDFLARE_ACCOUNT_ID", "").strip()
     api_token = os.environ.get("CLOUDFLARE_API_TOKEN", "").strip()
     if not account_id or not api_token:
         return "Не настроены CLOUDFLARE_ACCOUNT_ID и CLOUDFLARE_API_TOKEN в Render Environment."
     if not prompt or not prompt.strip():
         return "Опишите, что нужно изобразить."
-    if len(prompt) > 1800:
-        return "Сократите описание до 1800 символов."
+    if len(prompt) > 1500:
+        return "Сократите описание до 1500 символов."
+
     style_guides = {
-        "editorial": "Premium editorial art direction, refined composition, sophisticated color palette, professional visual storytelling, crisp details.",
-        "photorealistic": "Photorealistic professional photography, natural skin and material texture, realistic lighting, precise focus, high detail.",
-        "cinematic": "Cinematic still, intentional camera composition, atmospheric lighting, rich but controlled color grading, film production quality.",
-        "illustration": "High-end contemporary illustration, confident visual hierarchy, elegant shapes, carefully controlled palette, polished finish.",
-        "3d": "Premium 3D render, refined materials, realistic global illumination, sophisticated studio lighting, clean composition.",
-        "medical": "Accurate clean medical educational illustration, anatomically careful, clinically neutral, clear visual hierarchy, no labels unless requested.",
-        "poster": "Contemporary art-directed poster design, bold composition, strong typography space, striking visual hierarchy, print-ready aesthetic.",
-        "pinterest": "Curated Pinterest-inspired visual, tasteful contemporary mood, cohesive palette, beautiful styling, editorial composition, premium aesthetic."
+        "editorial": "Premium editorial art direction, refined visual storytelling, elegant art direction, precise details.",
+        "photorealistic": "Photorealistic professional photography, believable materials and skin, natural light, accurate optics.",
+        "cinematic": "Cinematic film still, intentional lens choice, layered lighting, atmospheric depth, film color grading.",
+        "fashion": "High-end fashion campaign, sophisticated styling, sculptural pose, luxury editorial photography.",
+        "macro": "Extreme macro photography, precise micro-textures, shallow depth of field, controlled studio light.",
+        "documentary": "Authentic documentary photography, natural available light, candid composition, realistic environment.",
+        "product": "Premium commercial product photography, precise silhouette, tactile materials, controlled reflections.",
+        "architecture": "Architectural photography, coherent perspective, carefully composed geometry, realistic materials.",
+        "illustration": "Polished contemporary illustration, expressive shapes, deliberate line quality, cohesive art direction.",
+        "storybook": "Whimsical hand-painted storybook illustration, expressive characters, layered painterly detail.",
+        "comic": "Professional graphic novel art, confident ink contours, expressive staging, controlled halftone texture.",
+        "manga": "Detailed manga illustration, expressive linework, dynamic framing, intentional screentone shading.",
+        "anime": "High-quality anime key visual, clean expressive design, nuanced cel shading, cinematic composition.",
+        "flat_vector": "Clean vector illustration, geometric forms, crisp edges, deliberate negative space.",
+        "line_art": "Elegant hand-drawn line art, varied line weight, confident contours, restrained shading.",
+        "oil_painting": "Museum-quality oil painting, layered brushwork, rich pigment, convincing light and form.",
+        "watercolor": "Expressive watercolor painting, transparent washes, natural pigment blooms, textured paper.",
+        "gouache": "Opaque gouache illustration, matte pigment, bold simplified shapes, refined color blocking.",
+        "acrylic": "Contemporary acrylic painting, confident brushstrokes, saturated pigments, tactile painted surface.",
+        "impressionism": "Impressionist painting, broken color, lively brushwork, atmospheric natural light.",
+        "expressionism": "Expressive modern painting, emotional forms, energetic brushwork, purposeful color contrast.",
+        "classical_painting": "Classical fine-art painting, balanced composition, modeled volume, subtle chiaroscuro.",
+        "poster": "Art-directed collectible poster, striking hierarchy, bold graphic shapes, intentional empty space.",
+        "art_deco": "Art Deco design, elegant symmetry, stepped geometry, ornamental detail, metallic accents.",
+        "bauhaus": "Bauhaus-inspired design, functional geometry, primary shapes, disciplined grid and typography space.",
+        "minimalism": "Refined minimalist artwork, essential forms, generous negative space, subtle material contrast.",
+        "surrealism": "Dreamlike surrealist fine art, unexpected visual associations, precise painterly atmosphere.",
+        "concept_art": "Professional entertainment concept art, strong silhouette design, environmental storytelling, rich depth.",
+        "fantasy": "High-end fantasy illustration, imaginative worldbuilding, intricate forms, atmospheric scale.",
+        "pixel_art": "Intentional high-resolution pixel art, controlled limited palette, crisp pixel clusters.",
+        "3d": "Premium 3D render, physically plausible materials, global illumination, refined studio lighting.",
+        "clay_3d": "Tactile clay 3D illustration, soft sculpted forms, subtle fingerprints, gentle studio shadows.",
+        "isometric": "Precise isometric illustration, consistent perspective, clean geometry, readable spatial layers.",
+        "paper_cut": "Layered paper-cut artwork, crisp cut edges, dimensional paper shadows, tactile color layers.",
+        "origami": "Sculptural origami artwork, folded geometric planes, realistic paper texture and shadows.",
+        "neon": "Polished neon-lit artwork, luminous tubes, controlled glow, deep tonal contrast.",
+        "vintage_film": "Analog vintage film photography, organic grain, gentle halation, restrained nostalgic color."
     }
-    selected_style = style.strip().lower()
-    guide = style_guides.get(selected_style, style_guides["editorial"])
-    full_prompt = f"{prompt.strip()}. Art direction: {guide} Avoid amateur templates, clutter, distorted anatomy, extra fingers, watermarks, logos, and random text."
+    palette_guides = {
+        "auto": "Choose a harmonious palette that supports the subject and mood.",
+        "warm": "Warm palette: amber, ochre, terracotta, warm reds and golden highlights.",
+        "cool": "Cool palette: deep blue, teal, cyan, slate and restrained cool highlights.",
+        "pastel": "Soft pastel palette with gentle transitions and controlled contrast.",
+        "earth": "Natural earth palette: clay, sand, olive, umber and muted greens.",
+        "monochrome": "Sophisticated monochrome palette with a full range of tonal values.",
+        "vivid": "Vivid saturated palette with deliberate complementary color accents.",
+        "jewel": "Rich jewel tones: emerald, sapphire, ruby, amethyst and deep teal.",
+        "neon": "Electric neon palette with luminous accents against controlled dark values.",
+        "muted": "Muted sophisticated palette, low saturation, nuanced tonal relationships."
+    }
+    composition_guides = {
+        "balanced": "Balanced professional composition with clear focal hierarchy.",
+        "centered": "Centered iconic composition with deliberate symmetry and clean margins.",
+        "rule_of_thirds": "Composition guided by the rule of thirds and intentional negative space.",
+        "close_up": "Close-up framing that emphasizes the subject's form, texture and expression.",
+        "wide": "Wide establishing composition with environmental context and layered depth.",
+        "symmetrical": "Carefully controlled symmetrical composition and visual rhythm.",
+        "dynamic": "Dynamic diagonal composition, purposeful movement and energetic visual flow."
+    }
+
+    selected_style = style.strip().lower().replace("-", "_").replace(" ", "_")
+    selected_palette = palette.strip().lower()
+    selected_composition = composition.strip().lower().replace("-", "_").replace(" ", "_")
+    if selected_style not in style_guides:
+        return "Неизвестный стиль. Вызовите list_image_styles, чтобы увидеть каталог."
+    if selected_palette not in palette_guides:
+        return "Неизвестная палитра. Допустимо: " + ", ".join(palette_guides)
+    if selected_composition not in composition_guides:
+        return "Неизвестная композиция. Допустимо: " + ", ".join(composition_guides)
+
+    art_direction = (
+        f"Art style: {style_guides[selected_style]} "
+        f"Color direction: {palette_guides[selected_palette]} "
+        f"Composition: {composition_guides[selected_composition]} "
+        "Professional art direction, coherent anatomy and perspective, intentional shapes, "
+        "clear focal point, refined lighting, rich but controlled detail. "
+        "Avoid visual clutter, malformed anatomy, extra fingers, watermarks, logos and unintended text."
+    )
+    full_prompt = f"{prompt.strip()}. {art_direction}"
+    if len(full_prompt) > 2048:
+        full_prompt = full_prompt[:2048]
+
     try:
         response = requests.post(
             f"https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/run/@cf/black-forest-labs/flux-1-schnell",
             headers={"Authorization": f"Bearer {api_token}", "Content-Type": "application/json"},
-            json={"prompt": full_prompt[:2048], "steps": max(4, min(int(steps), 8))},
+            json={"prompt": full_prompt, "steps": max(4, min(int(steps), 8))},
             timeout=180,
         )
         if response.status_code != 200:
@@ -595,7 +694,10 @@ def generate_image(prompt: str, style: str = "editorial", steps: int = 4) -> str
         filename = f"image-{uuid.uuid4().hex[:12]}.jpg"
         output_path = IMAGES_DIR / filename
         output_path.write_bytes(image_bytes)
-        return f"Изображение создано в стиле «{selected_style}». Скачать: {PUBLIC_BASE_URL}/image/{filename}"
+        return (
+            f"Изображение создано: стиль «{selected_style}», палитра «{selected_palette}», "
+            f"композиция «{selected_composition}». Скачать: {PUBLIC_BASE_URL}/image/{filename}"
+        )
     except requests.Timeout:
         return "Генерация заняла слишком много времени. Попробуйте ещё раз с более коротким описанием."
     except Exception as exc:
