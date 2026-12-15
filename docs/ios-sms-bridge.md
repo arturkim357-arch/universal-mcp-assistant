@@ -87,6 +87,6 @@ Create or edit the shortcut named exactly **Алиса — отправка со
 5. Add **Send Message** with the `message` output as the message body and the `phone` output as recipient. Disable any “Show When Run” / “Ask Each Time” recipient prompt if that option is shown; do not hard-code a contact.
 6. Remove Share Sheet / “Get from Share Sheet” actions and any “If no input, continue” branch. They are not needed for a URL-scheme launch and can cause the shortcut to continue with empty data.
 
-The PWA first tries to copy the JSON payload to the iOS clipboard and launches the shortcut with Apple's documented `input=clipboard` mode. If clipboard access is unavailable, it falls back to Apple's documented `input=text&text=...` mode. In either case, the first shortcut action must read **Shortcut Input**.
+The PWA launches the shortcut with `input=text&text=...` and passes a JSON string containing `phone` and `message` as Shortcut Input. The first shortcut action must read **Shortcut Input** and convert that text to a Dictionary. The website and shortcut name must match exactly: **Алиса — отправка сообщений** (with an em dash).
 
 Test with a harmless test draft and verify that the phone and body appear before sending. Never tap Send during a diagnostic test.
