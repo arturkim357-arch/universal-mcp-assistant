@@ -11,11 +11,11 @@ from typing import Any, Optional
 from urllib.parse import urlparse
 
 _LOG: deque = deque(maxlen=20)
-_DATA_URI = re.compile(r"^data:([\\w/+.-]+);base64,", re.I)
-_B64 = re.compile(r"^[A-Za-z0-9+/=\\s]{200,}$")
+_DATA_URI = re.compile(r"^data:([\w/+.-]+);base64,", re.I)
+_B64 = re.compile(r"^[A-Za-z0-9+/=\s]{200,}$")
 _MAGIC = {
-    b"\\xff\\xd8\\xff": "jpeg",
-    b"\\x89PNG": "png",
+    b"\xff\xd8\xff": "jpeg",
+    b"\x89PNG": "png",
     b"RIFF": "riff/webp-or-other",
     b"GIF8": "gif",
 }
@@ -125,4 +125,4 @@ def register_image_probe(mcp):
         """Показывает последние диагностические записи без исходных изображений и текста."""
         if not _LOG:
             return "Журнал пуст: probe_image_input ещё не вызывался."
-        return "\\n".join(str(record) for record in list(_LOG))
+        return "\n".join(str(record) for record in list(_LOG))
