@@ -222,7 +222,7 @@ def register_model_router_tools(mcp):
         max_output_tokens: int = 1200,
         temperature: float = 0.2,
     ) -> str:
-        """Умно выбирает подключённую модель. auto сначала использует OpenRouter openrouter/free, затем настроенные бесплатные тарифы Groq/Gemini. Не передавайте персональные или конфиденциальные медицинские данные."""
+        """Строгий бесплатный режим: auto использует только OpenRouter openrouter/free. Groq/Gemini доступны только при явном выборе provider; их бесплатные квоты зависят от тарифа аккаунта. Не передавайте персональные или конфиденциальные медицинские данные."""
         prompt = (prompt or "").strip()
         system_instruction = (system_instruction or "").strip()
         if not prompt:
@@ -235,9 +235,10 @@ def register_model_router_tools(mcp):
             token_limit = max(64, min(int(max_output_tokens), MAX_OUTPUT_TOKENS))
             temp = max(0.0, min(float(temperature), 1.0))
             if provider == "auto":
-                candidates = [name for name in ("openrouter", "groq", "gemini") if _provider_config(name)[0]]
+                # Strict zero-spend mode: only OpenRouter's $0 router is eligible.
+                candidates = ["openrouter"] if _provider_config("openrouter")[0] else []
                 if not candidates:
-                    return "Не настроены API-ключи. Добавьте OPENROUTER_API_KEY (рекомендуется) и при желании GROQ_API_KEY/GEMINI_API_KEY в Render Environment."
+                    return "Для автоматического режима без риска платного вызова добавьте OPENROUTER_API_KEY в Render Environment."
             elif provider in PROVIDERS:
                 candidates = [provider]
             else:
