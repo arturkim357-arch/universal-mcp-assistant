@@ -115,18 +115,8 @@ async function prepareMessage(){
   const payload=JSON.stringify({phone,message});
   const shortcut='Алиса — отправка сообщений';
   const base='shortcuts://run-shortcut?name='+encodeURIComponent(shortcut);
-  // Prefer Apple's documented clipboard-input mode when iOS permits clipboard
-  // writes from this user gesture. Fall back to the documented text-input mode.
-  try{
-    if(navigator.clipboard && window.isSecureContext){
-      await navigator.clipboard.writeText(payload);
-      status('Данные подготовлены. Открываю Команды…');
-      window.location.href=base+'&input=clipboard';
-      return;
-    }
-  }catch(error){
-    // Clipboard permission may be unavailable in an installed web app.
-  }
+  // Pass the JSON payload directly as Shortcut Text input.
+  // The shortcut must begin with "Get Dictionary from Shortcut Input".
   status('Передаю номер и текст в Команды…');
   window.location.href=base+'&input=text&text='+encodeURIComponent(payload);
 }
