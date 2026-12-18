@@ -41,7 +41,7 @@ class TasteAnimateTests(unittest.TestCase):
 
     def test_critique_discloses_limits(self):
         result = self.mcp.tools["taste_design_critique"]("A hero with cards")
-        self.assertIn("не автоматический", result.lower())
+        self.assertIn("скриншот-аудит", result.lower())
 
     def test_animation_rejects_unnecessary_motion(self):
         result = self.mcp.tools["animate_motion_plan"](
