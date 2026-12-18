@@ -5,10 +5,7 @@ HCLS MCP examples; it is not the OpenAI Healthcare Public Data plugin.
 No patient records are accessed. Never submit patient-identifiable information.
 """
 import json
-import re
 from typing import Any
-
-import requests
 
 TIMEOUT = 20
 UA = "UniversalMCPAssistant-HealthcarePublicData/1.0 (public-data client)"
@@ -16,6 +13,8 @@ MAX_RESULTS = 10
 
 
 def _get_json(url: str, params: dict | None = None) -> Any:
+    import requests
+
     response = requests.get(
         url, params=params or {}, headers={"User-Agent": UA, "Accept": "application/json"},
         timeout=TIMEOUT,
