@@ -198,8 +198,11 @@ class PresentationEngineSmokeTests(unittest.TestCase):
         slides = [{
             "heading": "Wide but unbreakable table cell",
             "type": "table",
-            "headers": ["Item"],
-            "rows": [["сверхдлинноесложноесоставноесловобезпереноса" * 4]],
+            "headers": ["A", "B", "C", "D", "E", "F", "G"],
+            "rows": [[
+                "сверхдлинноесложноесоставноесловобезпереноса" * 2,
+                "B", "C", "D", "E", "F", "G",
+            ]],
             "notes": "This intentionally invalid cell tests the post-export text-fit check.",
         }]
         with tempfile.TemporaryDirectory() as directory:
