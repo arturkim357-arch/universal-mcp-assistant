@@ -123,6 +123,15 @@ def audit_slides(slides: list[dict[str, Any]], design: str = "auto") -> dict[str
                 findings.append({"severity": "error", "code": "empty_closing",
                                  "message": f"Слайд {index}: заключение пустое. Добавьте takeaways/bullets или содержательные заметки, из которых можно извлечь итог."})
 
+        if layout == "references":
+            references = slide.get("references", slide.get("bullets", []))
+            if not isinstance(references, list) or not references:
+                findings.append({"severity": "error", "code": "empty_references",
+                                 "message": f"Слайд {index}: список литературы пуст."})
+            elif len(references) > 6:
+                findings.append({"severity": "error", "code": "too_many_references",
+                                 "message": f"Слайд {index}: {len(references)} ссылок; разделите их на страницы по 6, чтобы сохранить читаемость."})
+
         if layout == "chart":
             chart = slide.get("chart", slide.get("data", {}))
             if not isinstance(chart, dict) or not chart.get("categories") or not chart.get("series"):
