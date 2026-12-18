@@ -92,16 +92,46 @@ def _rgb(value):
     return RGBColor.from_string(value)
 
 
+def _fit_font_size(text, width_in, height_in, requested_size, margin_in):
+    """Conservative text-fit estimate; reduce font only to a readable floor."""
+    import textwrap
+
+    minimum = 11.0 if requested_size >= 13 else (10.0 if requested_size >= 10 else 7.0)
+    value = str(text)
+    available_width = max(1.0, width_in * 72 - margin_in * 144)
+    available_height = max(1.0, height_in * 72 - margin_in * 144)
+    for candidate in [requested_size - step * 0.5 for step in range(
+            int(max(0, (requested_size - minimum) * 2)) + 1)]:
+        if candidate < minimum:
+            continue
+        chars_per_line = max(1, int(available_width / (candidate * 0.56)))
+        line_count = 0
+        for paragraph in value.split("\n"):
+            wrapped = textwrap.wrap(
+                paragraph, width=chars_per_line, break_long_words=True,
+                break_on_hyphens=True, replace_whitespace=False,
+            )
+            line_count += max(1, len(wrapped))
+        max_lines = max(1, int(available_height / (candidate * 1.22)))
+        if line_count <= max_lines:
+            return candidate
+    raise ValueError(
+        f"Текст не помещается в блок {width_in:.2f}×{height_in:.2f} дюйма "
+        f"даже при минимальном читаемом размере {minimum:g} pt. Сократите текст или увеличьте блок."
+    )
+
+
 def _add_text(slide, text, x, y, w, h, size=18, color="202020", bold=False,
               font="Aptos", align=None, valign=None, margin=0.06, italic=False):
     from pptx.enum.text import PP_ALIGN, MSO_ANCHOR, MSO_AUTO_SIZE
     from pptx.util import Inches, Pt
 
+    actual_size = _fit_font_size(text, w, h, float(size), margin)
     shape = slide.shapes.add_textbox(Inches(x), Inches(y), Inches(w), Inches(h))
     tf = shape.text_frame
     tf.clear()
     tf.word_wrap = True
-    tf.auto_size = MSO_AUTO_SIZE.TEXT_TO_FIT_SHAPE
+    tf.auto_size = MSO_AUTO_SIZE.NONE
     tf.margin_left = Inches(margin)
     tf.margin_right = Inches(margin)
     tf.margin_top = Inches(margin)
@@ -111,7 +141,7 @@ def _add_text(slide, text, x, y, w, h, size=18, color="202020", bold=False,
     para.text = str(text)
     para.alignment = align or PP_ALIGN.LEFT
     para.font.name = font
-    para.font.size = Pt(size)
+    para.font.size = Pt(actual_size)
     para.font.bold = bold
     para.font.italic = italic
     para.font.color.rgb = _rgb(color)
