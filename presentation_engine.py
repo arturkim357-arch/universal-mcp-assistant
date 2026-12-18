@@ -1409,7 +1409,8 @@ def register_presentation_tools(mcp):
                 f"пересечения текстовых блоков и заметки пройдены; текстовых объектов {export_report['text_shapes_checked']}, "
                 f"заметок {export_report['speaker_notes_verified']}. "
                 f"DOI проверено Crossref: {reference_report['doi_checked']}; "
-                f"клинических тезисов с картой доказательств: {medical_report['claims_checked']}."
+                f"клинических тезисов с картой доказательств: {medical_report['claims_checked']}. "
+                f"Пиксельный рендер в серверном генераторе не выполняется; визуальный просмотр должен быть сделан в среде Алисы, если доступен."
             )
             notes = ""
             if warnings or suggestions:
