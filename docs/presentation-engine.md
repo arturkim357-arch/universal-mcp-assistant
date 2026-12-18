@@ -109,7 +109,8 @@ Use headers (1–7 values) and rows (1–10 rows). Each row must have exactly th
 
 - Put presenter narration in notes or speaker_notes. It will be written into the PowerPoint Notes pane.
 - Put slide-level citations in source or sources. A short source line is displayed at the bottom of the slide.
-- Use a separate references slide for complete citations.
+- Use a separate references slide for complete citations. The generator lays out up to six full references per page in a two-column grid; additional sources create additional bibliography slides.
+- For medical content, add claim_evidence to every substantive slide. Each item must include claim, source (DOI/PMID/official URL), location (page, table, figure, guideline section), supporting_passage (a concise paraphrase of the relevant full-text passage), source_access (full_text or guideline_full_text), and status (supports or partially_supports). Partially supported statements also require qualification. Abstract-only or metadata-only evidence does not pass this gate. This ledger creates traceability; it does not prove that the paraphrase is correct.
 
 ### Images
 
@@ -122,9 +123,17 @@ Before export, `create_presentation` now runs two local, deterministic stages:
 1. **Taste-inspired art direction** selects a profile from the chosen presentation theme. It reinforces palette, visual-material and layout-rhythm rules; medical titles also receive an explicit anatomy/clinical-accuracy constraint. It does not call an external model or rewrite slide content.
 2. **Impeccable-inspired preflight** audits the slide JSON for structural and composition issues. Critical structural errors (for example, a chart without categories/series or a malformed table) stop export and return a concrete error. Warnings and suggestions are included in the successful tool response with a heuristic score.
 
-The preflight does not silently alter facts, numbers, references, or clinical wording. It is not a medical evidence audit and cannot replace opening the exported PPTX and visually checking every slide. Alice should resolve returned warnings and retry when needed.
+The preflight does not silently alter facts, numbers, references, or clinical wording. A structural quality score is not a medical accuracy score. Alice is instructed to repair layout/export errors and retry up to three times without deleting evidence or weakening clinical caveats. Where the Alice environment supports slide rendering, it should inspect each rendered slide before delivery; when no rendering engine is available, it must disclose that pixel-level inspection was not performed.
 
-After rendering, the generator performs a separate export-integrity check: it reopens the PPTX package, verifies the expected slide count and that shapes stay within the slide canvas, and confirms that requested speaker notes were actually saved. Text boxes use conservative pre-fit sizing with a readable minimum; if the text cannot fit at that minimum, export stops with an explicit instruction to shorten the copy or enlarge the block instead of silently shrinking it to unreadable text. Chart values containing NaN or infinity are rejected. This automated geometry check does not calculate exact font glyph layout in PowerPoint and is not a substitute for opening the deck in presentation mode.
+After rendering, the generator performs a separate export-integrity check: it reopens the PPTX package, verifies the expected slide count, checks object geometry, detects substantial overlap between text boxes, and confirms that requested speaker notes were actually saved. Text boxes use conservative pre-fit sizing with a readable minimum and do not break long words to force a fit; if the text cannot fit, export stops and returns a concrete error instead of silently shrinking or splitting it. Long 5–8-step processes automatically switch from a one-line timeline to a two-column card layout. Four to six cards use an adaptive grid. Closing slides render up to four visible takeaways; if none are supplied, the generator attempts to derive them from the closing slide's speaker notes and stops if it cannot create a meaningful visible conclusion. Chart values containing NaN or infinity are rejected.
+
+The generator also enforces a medical claim-evidence ledger. It blocks a substantive medical slide when no claim-to-source record is supplied, when the cited source has not been read beyond metadata/abstract, when the exact passage locator is missing, or when the source does not support the stated claim. A partial match requires an explicit qualification. These are provenance and workflow gates, not an automated GRADE assessment; the model must still accurately read and interpret the cited source.
+
+### Automatic bibliography checks
+
+When a source contains a DOI, the generator resolves that exact DOI against Crossref before export. It compares an explicitly named first author and year against returned metadata, stops on a DOI or metadata mismatch, and adds a canonical reference to a references slide. Sources without a DOI/PMID/official URL are reported as not automatically identified. Crossref resolution verifies bibliographic metadata only: it does not prove that the linked paper's full text supports the slide claim, and it does not perform clinical evidence appraisal. Alice must still read the source, connect each claim to the relevant passage/table/guideline recommendation, and distinguish guideline recommendations from review-level statements or hypotheses.
+
+The layout and overlap checks are structural estimates, not a pixel-perfect rendering in Microsoft PowerPoint. Actual font rendering can differ between systems. For true screenshot-based inspection on the server, a document-rendering runtime (for example LibreOffice in a container) is required; that dependency is not part of the current native Render service.
 
 ## Content and design standards for Alice
 

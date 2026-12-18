@@ -14,7 +14,7 @@ import uuid
 from datetime import datetime, timezone, timedelta
 from io import BytesIO
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import urlparse, quote
 
 
 PRESENTATIONS_DIR = Path("/tmp/universal-mcp-presentations")
@@ -100,16 +100,20 @@ def _fit_font_size(text, width_in, height_in, requested_size, margin_in):
     value = str(text)
     available_width = max(1.0, width_in * 72 - margin_in * 144)
     available_height = max(1.0, height_in * 72 - margin_in * 144)
+    words = re.findall(r"\S+", value)
     for candidate in [requested_size - step * 0.5 for step in range(
             int(max(0, (requested_size - minimum) * 2)) + 1)]:
         if candidate < minimum:
+            continue
+        # Never split an intact word to make a text box appear to fit.
+        if any(len(word) * candidate * 0.62 > available_width for word in words):
             continue
         chars_per_line = max(1, int(available_width / (candidate * 0.56)))
         line_count = 0
         for paragraph in value.split("\n"):
             wrapped = textwrap.wrap(
-                paragraph, width=chars_per_line, break_long_words=True,
-                break_on_hyphens=True, replace_whitespace=False,
+                paragraph, width=chars_per_line, break_long_words=False,
+                break_on_hyphens=False, replace_whitespace=False,
             )
             line_count += max(1, len(wrapped))
         max_lines = max(1, int(available_height / (candidate * 1.22)))
@@ -189,7 +193,9 @@ def _add_bullets(slide, bullets, palette, x=.9, y=2.0, w=11.2, h=4.4, size=18):
 
     if not isinstance(bullets, list):
         bullets = [str(bullets)]
-    items = bullets[:7]
+    if len(bullets) > 7:
+        raise ValueError("На одном слайде допускается не более 7 тезисов. Разделите содержимое на несколько слайдов.")
+    items = bullets
     if not items:
         return
     row_h = min(.67, h / len(items))
@@ -214,8 +220,12 @@ def _add_footer(slide, number, palette, source_text=""):
 def _source_line(item):
     sources = item.get("sources", item.get("source", ""))
     if isinstance(sources, list):
-        return "Источник: " + " · ".join(str(x) for x in sources[:3])
-    return ("Источник: " + str(sources)) if sources else ""
+        value = "Источник: " + " · ".join(str(x) for x in sources[:3])
+    else:
+        value = ("Источник: " + str(sources)) if sources else ""
+    # Full bibliographic records belong on the references slide; keep the footer
+    # to one readable line so it cannot collide with the slide number.
+    return value if len(value) <= 185 else value[:182].rstrip() + "…"
 
 
 def _add_notes(slide, item):
@@ -465,28 +475,42 @@ def _render_content_slide(prs, item, number, palette):
         _heading(slide, title, kicker, palette)
         cells = item.get("columns", [])
         if not cells:
-            cells = [{"title": f"КЛЮЧ {i+1}", "text": v} for i, v in enumerate(item.get("bullets", [])[:6])]
-        max_cells = 6 if kind == "grid" else 4
-        cells = cells[:max_cells]
+            bullets_for_cells = item.get("bullets", [])
+            if len(bullets_for_cells) > 6:
+                raise ValueError(f"Слайд {number}: карточная композиция поддерживает максимум 6 блоков; не удаляйте пункты, разделите материал.")
+            cells = [{"title": f"КЛЮЧ {i+1}", "text": v} for i, v in enumerate(bullets_for_cells)]
+        if not cells:
+            raise ValueError(f"Слайд {number}: для композиции {kind} нужны columns или bullets.")
+        if len(cells) > 6:
+            raise ValueError(f"Слайд {number}: в карточной композиции максимум 6 блоков; разделите материал на несколько слайдов.")
+        # Three concise items can sit on one row. Four to six items switch to a
+        # wider two-column grid so long Russian terms never get squeezed into narrow cards.
+        one_row = len(cells) <= 3
+        cols = len(cells) if one_row else (2 if len(cells) == 4 else 3)
+        rows = math.ceil(len(cells) / cols)
+        gap_x = .22
+        gap_y = .16
+        card_w = (11.9 - gap_x * (cols - 1)) / cols
+        card_h = 3.95 if one_row else (4.12 - gap_y * (rows - 1)) / rows
         for j, cell in enumerate(cells):
             if not isinstance(cell, dict):
                 cell = {"title": f"ПУНКТ {j+1}", "text": str(cell)}
-            if kind == "cards":
-                gap = .22
-                card_w = (11.9 - gap * (len(cells) - 1)) / max(1, len(cells))
-                x = .72 + j * (card_w + gap)
-                _rect(slide, x, 2.05, card_w, 3.95, palette["panel"], rounded=True)
-                _rect(slide, x + .22, 2.35, .55, .06, palette["accent"] if j % 2 == 0 else palette["accent2"])
-                _add_text(slide, str(cell.get("title", "")), x + .22, 2.72, card_w - .44, .75, 16, palette["text"], True)
-                _add_text(slide, str(cell.get("text", "")), x + .22, 3.55, card_w - .44, 1.9, 12, palette["muted"], valign=MSO_ANCHOR.TOP)
-            else:
-                col, row = j % 3, j // 3
-                x, y = .78 + col * 4.02, 2.0 + row * 2.08
-                _rect(slide, x, y, 3.78, 1.78, palette["panel"], rounded=True)
-                _add_text(slide, str(cell.get("title", "")), x + .2, y + .18, 3.35, .42, 14,
-                          palette["accent"] if j % 2 == 0 else palette["accent2"], True)
-                _add_text(slide, str(cell.get("text", "")), x + .2, y + .68, 3.35, .85, 12,
-                          palette["text"], valign=MSO_ANCHOR.TOP)
+            col, row = j % cols, j // cols
+            x = .72 + col * (card_w + gap_x)
+            y = 2.05 + row * (card_h + gap_y)
+            _rect(slide, x, y, card_w, card_h, palette["panel"], rounded=True)
+            _rect(slide, x + .22, y + .22, .55, .06,
+                  palette["accent"] if j % 2 == 0 else palette["accent2"])
+            title_h = .40 if one_row else .32
+            body_y = y + (.92 if one_row else .66)
+            body_h = card_h - (1.12 if one_row else .78)
+            _add_text(slide, str(cell.get("title", "")), x + .22, y + .38,
+                      card_w - .44, title_h, 15 if one_row else 13,
+                      palette["text"], True)
+            if cell.get("text"):
+                _add_text(slide, str(cell.get("text", "")), x + .22, body_y,
+                          card_w - .44, max(.42, body_h), 12,
+                          palette["muted"], valign=MSO_ANCHOR.TOP)
     elif kind in ("split", "comparison"):
         _heading(slide, title, kicker, palette)
         left = str(item.get("left", ""))
@@ -502,8 +526,53 @@ def _render_content_slide(prs, item, number, palette):
     elif kind in ("process", "timeline", "roadmap", "agenda", "diagram"):
         _heading(slide, title, kicker, palette)
         steps = item.get("steps", item.get("bullets", []))
-        steps = steps[:6]
-        if steps:
+        if not isinstance(steps, list) or not steps:
+            raise ValueError(f"Слайд {number}: для {kind} передайте непустой список steps.")
+        if len(steps) > 8:
+            raise ValueError(f"Слайд {number}: найдено {len(steps)} шагов. Максимум 8; разделите алгоритм на несколько слайдов.")
+        labels = []
+        for step in steps:
+            if isinstance(step, dict):
+                label = " ".join(str(step.get(key, "")) for key in ("title", "text")).strip()
+            else:
+                label = str(step)
+            labels.append(label)
+        longest_word = max((len(word) for label in labels for word in re.findall(r"\S+", label)), default=0)
+        use_grid = (
+            len(steps) > 4
+            or longest_word > 17
+            or any(len(label) > 38 for label in labels)
+        )
+        if use_grid:
+            # Responsive 2-column step cards: preserve every step and give
+            # long labels a real text measure instead of splitting words.
+            cols = 2
+            rows = math.ceil(len(steps) / cols)
+            gap_y = .12
+            top = 1.93
+            usable_h = 4.42
+            card_h = (usable_h - gap_y * (rows - 1)) / rows
+            for j, step in enumerate(steps):
+                col, row = j % cols, j // cols
+                x = .75 + col * 6.05
+                y = top + row * (card_h + gap_y)
+                _rect(slide, x, y, 5.82, card_h, palette["panel"], rounded=True)
+                _add_text(slide, f"{j+1:02d}", x + .16, y + .12, .48,
+                          min(.38, card_h - .18), 11, palette["accent"] if j % 2 == 0 else palette["accent2"],
+                          True, align=PP_ALIGN.CENTER)
+                if isinstance(step, dict) and step.get("title"):
+                    _add_text(slide, str(step.get("title", "")), x + .78, y + .08,
+                              4.82, .30, 12, palette["text"], True)
+                    body = str(step.get("text", ""))
+                    if body:
+                        _add_text(slide, body, x + .78, y + .40, 4.82,
+                                  max(.48, card_h - .48), 11.5, palette["muted"],
+                                  valign=MSO_ANCHOR.TOP)
+                else:
+                    _add_text(slide, labels[j], x + .78, y + .10, 4.82,
+                              max(.52, card_h - .18), 12.5, palette["text"], True,
+                              valign=MSO_ANCHOR.MIDDLE)
+        else:
             yline = 3.45
             _rect(slide, 1.0, yline, 11.15, .035, palette["panel"])
             gap = 11.15 / len(steps)
@@ -516,8 +585,7 @@ def _render_content_slide(prs, item, number, palette):
                 dot.line.fill.background()
                 _add_text(slide, f"{j+1:02d}", cx - .28, 2.45, .56, .35, 11, palette["accent"], True,
                           align=PP_ALIGN.CENTER)
-                label = str(step.get("title", "")) + ("\n" + str(step.get("text", "")) if step.get("text") else "") if isinstance(step, dict) else str(step)
-                _add_text(slide, label, cx - gap * .43, 3.85, gap * .86, 1.75, 13,
+                _add_text(slide, labels[j], cx - gap * .43, 3.85, gap * .86, 1.75, 13,
                           palette["text"], True, align=PP_ALIGN.CENTER, valign=MSO_ANCHOR.TOP)
     elif kind == "quote":
         quote = str(item.get("quote", title))
@@ -527,7 +595,9 @@ def _render_content_slide(prs, item, number, palette):
             _add_text(slide, str(item["author"]), 1.62, 5.15, 9.7, .45, 13, palette["muted"])
     elif kind == "stats":
         _heading(slide, title or "Ключевые показатели", kicker, palette)
-        stats = item.get("stats", [])[:4]
+        stats = item.get("stats", [])
+        if len(stats) > 4:
+            raise ValueError(f"Слайд {number}: для stats максимум 4 показателя. Разделите их на несколько слайдов.")
         if stats:
             gap = .25
             card_w = (11.9 - gap * (len(stats) - 1)) / len(stats)
@@ -591,14 +661,55 @@ def _render_content_slide(prs, item, number, palette):
     elif kind == "references":
         _heading(slide, title or "Источники", kicker, palette)
         references = item.get("references", item.get("bullets", []))
-        _add_bullets(slide, references[:9], palette, .9, 1.9, 11.3, 4.65, 13)
+        if not isinstance(references, list) or not references:
+            raise ValueError(f"Слайд {number}: список литературы должен содержать источники.")
+        if len(references) > 6:
+            raise ValueError(f"Слайд {number}: максимум 6 источников на странице. Разделите библиографию на несколько слайдов.")
+        cols = 2
+        rows = math.ceil(len(references) / cols)
+        gap_x, gap_y = .22, .14
+        card_w = (11.85 - gap_x) / 2
+        card_h = (4.55 - gap_y * (rows - 1)) / rows
+        for idx, reference in enumerate(references):
+            col, row = idx % cols, idx // cols
+            x, y = .74 + col * (card_w + gap_x), 1.92 + row * (card_h + gap_y)
+            _rect(slide, x, y, card_w, card_h, palette["panel"], rounded=True)
+            _add_text(slide, f"{idx+1:02d}", x + .16, y + .10, .42, .30, 10,
+                      palette["accent"] if idx % 2 == 0 else palette["accent2"], True)
+            _add_text(slide, str(reference), x + .66, y + .10, card_w - .84,
+                      card_h - .18, 10.5, palette["text"], valign=MSO_ANCHOR.TOP)
     elif kind == "closing":
-        _add_text(slide, "ГЛАВНОЕ", .9, 1.15, 10.5, .3, 10, palette["accent"], True)
-        _add_text(slide, title or "Спасибо за внимание", .85, 2.0, 11.0, 1.5, 39,
+        takeaways = item.get("takeaways") or item.get("key_points") or item.get("bullets") or []
+        if not takeaways:
+            notes_text = str(item.get("notes") or item.get("speaker_notes") or "").strip()
+            if notes_text:
+                notes_text = re.sub(r"^(?:итоги|выводы)\s*:\s*" , "", notes_text, flags=re.I)
+                takeaways = [part.strip() for part in re.split(r"(?<=[.!?])\s+", notes_text) if len(part.strip()) > 25][:4]
+                takeaways = [
+                    re.sub(r"^(?:подчеркнуть|отметить|указать)\s+", "", part, flags=re.I).strip()
+                    for part in takeaways
+                ]
+        if not takeaways and item.get("subtitle"):
+            takeaways = [str(item["subtitle"])]
+        if not takeaways:
+            raise ValueError(f"Слайд {number}: заключение должно содержать takeaways/bullets или содержательные заметки докладчика.")
+        if len(takeaways) > 4:
+            raise ValueError(f"Слайд {number}: для заключения максимум 4 вывода; сократите или разделите.")
+        _add_text(slide, "ГЛАВНОЕ", .9, .74, 10.5, .28, 10, palette["accent"], True)
+        _add_text(slide, title or "Заключение", .85, 1.08, 11.0, 1.02, 34,
                   palette["text"], True, "Aptos Display")
-        if item.get("subtitle"):
-            _add_text(slide, item["subtitle"], .9, 4.0, 10.0, .9, 18, palette["muted"])
-        _rect(slide, .9, 5.65, 1.45, .09, palette["accent"])
+        top = 2.28
+        gap_y = .12
+        row_h = min(1.02, (4.12 - gap_y * (len(takeaways) - 1)) / len(takeaways))
+        for idx, takeaway in enumerate(takeaways):
+            value = str(takeaway.get("text", takeaway.get("title", ""))) if isinstance(takeaway, dict) else str(takeaway)
+            y = top + idx * (row_h + gap_y)
+            _rect(slide, .86, y, 11.55, row_h, palette["panel"], rounded=True)
+            _add_text(slide, f"{idx+1:02d}", 1.02, y + .12, .48, min(.42, row_h - .18),
+                      11, palette["accent"] if idx % 2 == 0 else palette["accent2"], True)
+            _add_text(slide, value, 1.68, y + .08, 10.42, row_h - .16,
+                      15, palette["text"], True, valign=MSO_ANCHOR.MIDDLE)
+        _rect(slide, .9, 6.55, 1.45, .07, palette["accent"])
     else:
         _heading(slide, title, kicker, palette)
         bullets = item.get("bullets", [])
@@ -671,6 +782,7 @@ def _validate_exported_presentation(output_path, slides_data):
     notes_verified = 0
     text_shapes_checked = 0
     for slide_index, slide in enumerate(deck.slides, 1):
+        text_boxes = []
         for shape in slide.shapes:
             if shape.left < 0 or shape.top < 0 or shape.left + shape.width > width + 1000 or shape.top + shape.height > height + 1000:
                 geometry_issues.append(f"слайд {slide_index}: объект выходит за границы холста")
@@ -680,6 +792,76 @@ def _validate_exported_presentation(output_path, slides_data):
                     text_shapes_checked += 1
                     if shape.width <= 0 or shape.height <= 0:
                         geometry_issues.append(f"слайд {slide_index}: текстовый блок имеет нулевой размер")
+                    else:
+                        sizes = [
+                            run.font.size.pt
+                            for paragraph in shape.text_frame.paragraphs
+                            for run in paragraph.runs if run.font.size is not None
+                        ]
+                        if not sizes:
+                            sizes = [
+                                paragraph.font.size.pt
+                                for paragraph in shape.text_frame.paragraphs
+                                if paragraph.font.size is not None
+                            ]
+                        font_size = max(sizes) if sizes else 18
+                        margins = [
+                            shape.text_frame.margin_left, shape.text_frame.margin_right,
+                            shape.text_frame.margin_top, shape.text_frame.margin_bottom,
+                        ]
+                        margin_in = max(margins or [0]) / 914400
+                        try:
+                            _fit_font_size(
+                                text, shape.width / 914400, shape.height / 914400,
+                                font_size, margin_in,
+                            )
+                        except ValueError:
+                            geometry_issues.append(
+                                f"слайд {slide_index}: возможное переполнение текстового блока «{text[:75]}»"
+                            )
+                    text_boxes.append((shape.left, shape.top, shape.left + shape.width,
+                                       shape.top + shape.height, text[:90].replace("\\n", " ")))
+            if getattr(shape, "has_table", False):
+                for row_index, row in enumerate(shape.table.rows):
+                    for column_index, cell in enumerate(row.cells):
+                        cell_text = (cell.text or "").strip()
+                        if not cell_text:
+                            continue
+                        text_shapes_checked += 1
+                        cell_sizes = [
+                            run.font.size.pt
+                            for paragraph in cell.text_frame.paragraphs
+                            for run in paragraph.runs if run.font.size is not None
+                        ]
+                        cell_font_size = max(cell_sizes) if cell_sizes else 11
+                        cell_margins = [
+                            cell.margin_left, cell.margin_right, cell.margin_top, cell.margin_bottom
+                        ]
+                        cell_margin = max(cell_margins or [0]) / 914400
+                        try:
+                            cell_width = shape.table.columns[column_index].width
+                            cell_height = row.height
+                            _fit_font_size(
+                                cell_text, cell_width / 914400, cell_height / 914400,
+                                cell_font_size, cell_margin,
+                            )
+                        except ValueError:
+                            geometry_issues.append(
+                                f"слайд {slide_index}: возможное переполнение ячейки таблицы "
+                                f"{row_index+1}:{column_index+1}"
+                            )
+        for first in range(len(text_boxes)):
+            for second in range(first + 1, len(text_boxes)):
+                a, b = text_boxes[first], text_boxes[second]
+                overlap_w = max(0, min(a[2], b[2]) - max(a[0], b[0]))
+                overlap_h = max(0, min(a[3], b[3]) - max(a[1], b[1]))
+                if overlap_w and overlap_h:
+                    overlap_area = overlap_w * overlap_h
+                    smaller_area = min((a[2]-a[0])*(a[3]-a[1]), (b[2]-b[0])*(b[3]-b[1]))
+                    if smaller_area and overlap_area / smaller_area > 0.08:
+                        geometry_issues.append(
+                            f"слайд {slide_index}: пересекаются текстовые блоки «{a[4]}» / «{b[4]}»"
+                        )
 
         if slide_index > 1:
             source_item = slides_data[slide_index - 2]
@@ -699,6 +881,8 @@ def _validate_exported_presentation(output_path, slides_data):
         "text_shapes_checked": text_shapes_checked,
         "speaker_notes_verified": notes_verified,
         "geometry": "passed",
+        "text_overlap": "passed",
+        "text_fit_estimate": "passed",
         "package_reopen": "passed",
     }
 
@@ -755,6 +939,307 @@ def _quality_preflight(slides_data: list[dict], design: str) -> dict:
         details = " ".join(item["message"] for item in errors)
         raise ValueError("Проверка качества остановила экспорт: " + details)
     return report
+
+
+_DOI_PATTERN = re.compile(r"\b10\.\d{4,9}/[^\s<>\"'\]\}]+", re.I)
+
+
+def _source_strings(slides_data):
+    values = []
+    for slide in slides_data:
+        if not isinstance(slide, dict):
+            continue
+        for field in ("source", "sources", "references"):
+            value = slide.get(field)
+            if isinstance(value, str) and value.strip():
+                values.append(value.strip())
+            elif isinstance(value, list):
+                values.extend(str(entry).strip() for entry in value if str(entry).strip())
+        evidence = slide.get("claim_evidence", [])
+        if isinstance(evidence, list):
+            values.extend(
+                str(entry.get("source", "")).strip()
+                for entry in evidence
+                if isinstance(entry, dict) and str(entry.get("source", "")).strip()
+            )
+    return list(dict.fromkeys(values))
+
+
+def _crossref_work(doi):
+    """Resolve one exact DOI against Crossref and return canonical metadata."""
+    import requests
+
+    url = "https://api.crossref.org/works/" + quote(doi, safe="/()")
+    try:
+        response = requests.get(
+            url,
+            headers={"User-Agent": "UniversalMCPAssistant/1.0", "Accept": "application/json"},
+            timeout=12,
+        )
+    except requests.RequestException as exc:
+        raise RuntimeError(
+            f"Crossref не ответил при проверке DOI {doi}: {type(exc).__name__}. "
+            "Экспорт остановлен, чтобы не выдавать непроверенную библиографию."
+        ) from exc
+    if response.status_code == 404:
+        raise ValueError(f"DOI {doi} не найден в Crossref. Удалите или замените эту ссылку.")
+    try:
+        response.raise_for_status()
+        payload = response.json()
+    except Exception as exc:
+        raise RuntimeError(f"Не удалось прочитать метаданные Crossref для DOI {doi}.") from exc
+    item = (payload.get("message") or {})
+    canonical_doi = str(item.get("DOI", "")).strip().lower()
+    if canonical_doi != doi.lower():
+        raise ValueError(
+            f"Crossref вернул другой DOI для {doi}: {canonical_doi or 'не указан'}. "
+            "Экспорт остановлен."
+        )
+    title = (item.get("title") or [""])[0].strip()
+    if not title:
+        raise ValueError(f"Crossref не вернул название публикации для DOI {doi}.")
+    authors = item.get("author") or []
+    family_names = [str(author.get("family", "")).strip() for author in authors if author.get("family")]
+    for key in ("published-online", "published-print", "published", "issued", "created"):
+        parts = (item.get(key) or {}).get("date-parts") or []
+        if parts and parts[0]:
+            year = int(parts[0][0])
+            break
+    else:
+        year = None
+    containers = item.get("container-title") or []
+    journal = str(containers[0]).strip() if containers else ""
+    return {
+        "doi": doi,
+        "title": title,
+        "authors": authors,
+        "family_names": family_names,
+        "journal": journal,
+        "year": year,
+        "type": item.get("type", ""),
+        "url": item.get("URL", f"https://doi.org/{doi}"),
+    }
+
+
+def _format_crossref_reference(metadata):
+    authors = metadata["authors"]
+    formatted_authors = []
+    for author in authors[:3]:
+        family = str(author.get("family", "")).strip()
+        given = str(author.get("given", "")).strip()
+        initials = "".join(part[0] + "." for part in given.split() if part)
+        name = " ".join(part for part in (family, initials) if part)
+        if name:
+            formatted_authors.append(name)
+    author_text = ", ".join(formatted_authors)
+    if len(authors) > 3:
+        author_text += ", et al."
+    if not author_text:
+        author_text = "Авторский состав по Crossref"
+    parts = [author_text, metadata["title"]]
+    if metadata["journal"]:
+        parts.append(metadata["journal"])
+    if metadata["year"]:
+        parts.append(str(metadata["year"]))
+    parts.append("https://doi.org/" + metadata["doi"])
+    return ". ".join(parts)
+
+
+def _verify_slide_references(slides_data):
+    """Verify every explicit DOI and enrich the deck with canonical Crossref references."""
+    source_values = _source_strings(slides_data)
+    doi_sources = {}
+    unverified_sources = []
+    for value in source_values:
+        matches = []
+        for match in _DOI_PATTERN.findall(value):
+            doi = match.rstrip(".,;:!?)]}")
+            if doi:
+                matches.append(doi)
+        if matches:
+            for doi in matches:
+                doi_sources.setdefault(doi.lower(), []).append(value)
+        elif not re.search(r"(?:https?://|\bPMID\s*[:#]?\s*\d+)", value, re.I):
+            unverified_sources.append(value)
+
+    verified = []
+    for doi, citations in doi_sources.items():
+        metadata = _crossref_work(doi)
+        # When a citation explicitly says "Surname et al." / "Surname и др.",
+        # compare the named first author with Crossref rather than trusting the text.
+        for citation in citations:
+            prefix = re.split(r"\bet\s+al\.?|и\s+др\.?", citation, maxsplit=1, flags=re.I)[0]
+            prefix = re.sub(r"^\s*Источник\s*:\s*" , "", prefix, flags=re.I).strip()
+            first_token = re.match(r"([A-Za-zА-ЯЁ][A-Za-zА-ЯЁ'’-]+)", prefix)
+            if first_token and re.search(r"(?:et\s+al\.?|и\s+др\.?)", citation, re.I):
+                claimed = first_token.group(1).lower()
+                actual = [name.lower() for name in metadata["family_names"]]
+                if actual and claimed not in actual:
+                    raise ValueError(
+                        f"Библиографическое несоответствие: DOI {doi} разрешается в публикацию "
+                        f"с первым автором {metadata['family_names'][0]}, а в слайде указан {first_token.group(1)}. "
+                        "Исправьте источник до экспорта."
+                    )
+            years = [int(value) for value in re.findall(r"\b(?:19|20)\d{2}\b", citation)]
+            if years and metadata["year"] and any(abs(year - metadata["year"]) > 1 for year in years):
+                raise ValueError(
+                    f"Библиографическое несоответствие: DOI {doi} имеет год {metadata['year']} по Crossref, "
+                    f"а в ссылке указан {', '.join(map(str, years))}. Исправьте год до экспорта."
+                )
+        verified.append({
+            "doi": doi,
+            "title": metadata["title"],
+            "year": metadata["year"],
+            "journal": metadata["journal"],
+            "reference": _format_crossref_reference(metadata),
+            "provider": "Crossref",
+        })
+
+    if verified:
+        reference_texts = [entry["reference"] for entry in verified]
+        existing = next(
+            (slide for slide in reversed(slides_data)
+             if str(slide.get("type", "")).lower() == "references"),
+            None,
+        )
+        if existing is not None:
+            current = existing.get("references", existing.get("bullets", []))
+            if not isinstance(current, list):
+                current = [str(current)]
+            merged = list(dict.fromkeys([str(value) for value in current] + reference_texts))
+            existing["references"] = merged[:6]
+            remaining = merged[6:]
+        else:
+            remaining = reference_texts
+        while remaining:
+            if len(slides_data) >= MAX_SLIDES:
+                raise ValueError(
+                    "Для автоматически добавляемой библиографии нет места: достигнут лимит содержательных слайдов."
+                )
+            chunk, remaining = remaining[:6], remaining[6:]
+            slides_data.append({
+                "type": "references",
+                "heading": "Проверенные библиографические источники",
+                "references": chunk,
+                "notes": (
+                    "Библиографические метаданные DOI сверены с Crossref. "
+                    "Разрешение DOI подтверждает запись и её метаданные, но не доказывает, "
+                    "что каждый клинический тезис слайда подтверждён полным текстом публикации."
+                ),
+            })
+
+    unique_unverified = list(dict.fromkeys(unverified_sources))
+    return {
+        "doi_checked": len(verified),
+        "verified": verified,
+        "sources_without_stable_identifier": unique_unverified[:20],
+        "note": (
+            "Crossref проверяет разрешение DOI и библиографические метаданные. "
+            "Он не проверяет достоверность медицинских тезисов и соответствие каждого тезиса содержанию статьи."
+        ),
+    }
+
+
+def _is_medical_topic(title, slides_data, design="auto"):
+    medical_terms = re.compile(
+        r"медицин|клинич|педиатр|уролог|андролог|мочев|почек|почечн|"
+        r"невроген|детрузор|мочеиспуск|недержан|рефлюкс|гидронефроз|"
+        r"диагностик|лечени|пациент|заболеван|анатом|medical|clinical|"
+        r"pediatric|paediatric|urolog|neurogenic|bladder|kidney|renal|patient|treatment|diagnos",
+        re.I,
+    )
+    if design in {"clinical", "medical_dark"}:
+        return True
+    if medical_terms.search(str(title or "")):
+        return True
+    for slide in slides_data:
+        if medical_terms.search(str(slide.get("heading", ""))):
+            return True
+    return False
+
+
+def _validate_claim_evidence(slides_data, medical=False):
+    """Require a traceable full-text evidence record for substantive medical slides."""
+    if not medical:
+        return {"medical_mode": False, "slides_checked": 0, "claims_checked": 0, "status": "not_required"}
+
+    excluded = {"section", "references", "closing"}
+    checked_slides = 0
+    checked_claims = 0
+    issues = []
+    accepted_access = {"full_text", "guideline_full_text"}
+    accepted_status = {"supports", "partially_supports"}
+    for index, slide in enumerate(slides_data, 1):
+        kind = str(slide.get("type", "bullets")).lower()
+        if kind in excluded:
+            continue
+        evidence = slide.get("claim_evidence")
+        if not isinstance(evidence, list) or not evidence:
+            issues.append(
+                f"Слайд {index} «{slide.get('heading', '')}»: отсутствует claim_evidence. "
+                "Добавьте для каждого ключевого медицинского тезиса источник, место в полном тексте и оценку поддержки."
+            )
+            continue
+        checked_slides += 1
+        for claim_index, entry in enumerate(evidence, 1):
+            if not isinstance(entry, dict):
+                issues.append(f"Слайд {index}, доказательство {claim_index}: ожидается объект.")
+                continue
+            required = ("claim", "source", "location", "supporting_passage", "source_access", "status")
+            missing = [field for field in required if not str(entry.get(field, "")).strip()]
+            if missing:
+                issues.append(
+                    f"Слайд {index}, доказательство {claim_index}: отсутствуют поля {', '.join(missing)}."
+                )
+                continue
+            access = str(entry["source_access"]).strip().lower()
+            if access not in accepted_access:
+                issues.append(
+                    f"Слайд {index}, доказательство {claim_index}: источник не прочитан полностью "
+                    f"(source_access={access}). Аннотации и метаданных недостаточно для клинического тезиса."
+                )
+            status = str(entry["status"]).strip().lower()
+            if status not in accepted_status:
+                issues.append(
+                    f"Слайд {index}, доказательство {claim_index}: статус {status} не подтверждает тезис. "
+                    "Переформулируйте тезис, найдите другой источник или явно обозначьте неопределённость."
+                )
+            if status == "partially_supports" and not str(entry.get("qualification", "")).strip():
+                issues.append(
+                    f"Слайд {index}, доказательство {claim_index}: для частичной поддержки нужна клиническая оговорка (qualification)."
+                )
+            source_value = str(entry.get("source", ""))
+            stable_id = (
+                _DOI_PATTERN.search(source_value)
+                or re.search(r"\bPMID\s*[:#]?\s*\d+", source_value, re.I)
+                or re.search(r"https?://", source_value, re.I)
+            )
+            if not stable_id:
+                issues.append(
+                    f"Слайд {index}, доказательство {claim_index}: у источника нет DOI, PMID или официальной URL-ссылки."
+                )
+            if len(str(entry.get("supporting_passage", ""))) < 35:
+                issues.append(
+                    f"Слайд {index}, доказательство {claim_index}: фрагмент/пересказ подтверждения слишком короткий для проверки."
+                )
+            checked_claims += 1
+
+    if issues:
+        raise ValueError(
+            "Проверка доказательств остановила экспорт медицинской презентации. "
+            + " ".join(issues[:12])
+            + " Исправьте карту доказательств и повторите сборку; не удаляйте клинические оговорки и источники."
+        )
+    return {
+        "medical_mode": True,
+        "slides_checked": checked_slides,
+        "claims_checked": checked_claims,
+        "status": "passed",
+        "note": (
+            "Проверена структурная прослеживаемость тезисов до идентифицированного полного текста/раздела руководства. "
+            "Это не автоматическая оценка GRADE и не доказательство истинности пересказа."
+        ),
+    }
 
 
 def _cleanup_old_files():
@@ -815,7 +1300,8 @@ def register_presentation_tools(mcp):
 
         slides_json — JSON-массив с объектами слайдов. Один объект = один содержательный слайд.
         Поддерживаемые поля:
-        heading, type, kicker, subtitle, bullets, columns:[{title,text}], steps,
+        heading, type, kicker, subtitle, bullets, takeaways/key_points, columns:[{title,text}], steps,
+        claim_evidence:[{claim,source,location,supporting_passage,source_access,status,qualification}],
         left_title, right_title, left, right, quote, author, stats:[{value,label}],
         value, label, image_url, chart:{chart_type,categories,series:[{name,values}],show_values,caption},
         headers, rows, quadrants:[{title,text} x4], references, source/sources, notes/speaker_notes.
@@ -832,12 +1318,27 @@ def register_presentation_tools(mcp):
         programming/coding/software -> tech; corporate -> swiss; modern -> midnight.
 
         Автоматический конвейер качества:
-        - Перед экспортом применяется локальная Taste-inspired арт-дирекция по выбранной теме.
-        - Перед экспортом выполняется Impeccable-inspired структурный аудит слайдов.
-        - Критические ошибки структуры (например, график без категорий/рядов или некорректная таблица)
-          останавливают экспорт с конкретным объяснением; предупреждения и рекомендации возвращаются
-          вместе со ссылкой на файл. Фактическое содержание автоматически не переписывается.
-        - Аудит эвристический: он не проверяет медицинскую достоверность и не заменяет просмотр PPTX.
+        - Перед экспортом применяется Taste-inspired арт-дирекция и Impeccable-inspired аудит.
+        - Макеты адаптируются по длине текста: длинные процессные шаги автоматически перестраиваются
+          в широкую двухколоночную схему, а 4–6 карточек — в сетку. Слова не разрываются ради вмещения.
+        - Пустое заключение автоматически заполняется короткими выводами из заметок докладчика.
+        - Явно переданные DOI проверяются по Crossref; при успешной проверке добавляется отдельный
+          слайд с каноническими библиографическими метаданными. Ошибка DOI/несовпадение автора или года
+          блокирует экспорт. Источники без стабильного идентификатора отмечаются как непроверенные.
+        - Для медицинских презентаций каждый содержательный слайд (кроме разделителей и библиографии)
+          обязан иметь claim_evidence: точный тезис, DOI/PMID/официальный URL, страницу/таблицу/раздел,
+          краткий подтверждающий пересказ, уровень доступа full_text/guideline_full_text и статус
+          supports или partially_supports. Для partial обязателен qualification. Одних метаданных или
+          аннотации недостаточно; противоречивые и неясные тезисы не выдаются как подтверждённые.
+        - После экспорта PPTX повторно открывается; проверяются геометрия, заметки, примерное
+          вмещение текста, таблицы и пересечения текстовых блоков.
+        - При ошибке preflight/export НЕ показывай пользователю внутреннюю ошибку с первой попытки:
+          исправь структуру/перенос/макет без изменения фактов, чисел, единиц, оговорок и источников,
+          затем повтори сборку (не более 3 попыток). При несовпадении DOI заново проверь публикацию,
+          не удаляй источник ради прохождения теста. После успешного экспорта, если в среде Алисы
+          доступно рендерирование PPTX в изображения/PDF, просмотри каждый слайд и исправь реальные
+          дефекты до выдачи. Если рендер недоступен, честно укажи, что пиксельная проверка не выполнена.
+          Не заявляй о визуальном аудите только на основании структурного балла.
 
         Рекомендации по качеству:
         - Для большой учебной лекции, мастер-класса или конференционного доклада обычно готовьте
@@ -851,9 +1352,10 @@ def register_presentation_tools(mcp):
         - Используйте chart для реальных числовых рядов, table для сопоставления данных,
           timeline/process/diagram для последовательностей. Не придумывайте статистику.
         - Для медицинских презентаций проверяйте клинические утверждения, даты рекомендаций,
-          дозировки и статистику по первичным источникам/актуальным руководствам. Указывайте
-          источник и год в source/sources; добавляйте отдельный references-слайд.
-          Не передавайте персональные данные пациентов.
+          дозировки и статистику по прочитанным первичным источникам и актуальным руководствам.
+          Передавайте DOI в source/sources/references либо официальную ссылку. DOI проверяется
+          автоматически по Crossref, но это подтверждает только библиографическую запись, не
+          медицинскую истинность тезиса. Добавляйте полные ссылки и не передавайте данные пациентов.
         - Для программирования сверяйте API и синтаксис с актуальной документацией; код
           размещайте короткими фрагментами, а архитектуру показывайте схемами.
         - Добавляйте notes для заметок докладчика. Это попадёт в область заметок PowerPoint.
@@ -872,7 +1374,13 @@ def register_presentation_tools(mcp):
             slides_data = json.loads(slides_json)
             if isinstance(slides_data, dict):
                 slides_data = slides_data.get("slides")
+            if not isinstance(slides_data, list) or not slides_data:
+                return "Передайте непустой массив слайдов."
             selected_design = _pick_design(title, design)
+            medical_report = _validate_claim_evidence(
+                slides_data, _is_medical_topic(title, slides_data, selected_design)
+            )
+            reference_report = _verify_slide_references(slides_data)
             quality_report = _quality_preflight(slides_data, selected_design)
             art_direction = _taste_art_direction(title, selected_design)
             _cleanup_old_files()
@@ -897,18 +1405,27 @@ def register_presentation_tools(mcp):
                 f"Автопроверка структуры: {quality_report['score']}/100; "
                 f"ошибок {summary['errors']}, предупреждений {summary['warnings']}, "
                 f"замечаний {summary['suggestions']}. "
-                f"Проверка экспортированного PPTX: повторное открытие, геометрия и сохранность заметок пройдены; "
-                f"проверено текстовых объектов: {export_report['text_shapes_checked']}, "
-                f"заметок: {export_report['speaker_notes_verified']}."
+                f"Проверка экспортированного PPTX: открытие, геометрия, оценка вмещения текста, "
+                f"пересечения текстовых блоков и заметки пройдены; текстовых объектов {export_report['text_shapes_checked']}, "
+                f"заметок {export_report['speaker_notes_verified']}. "
+                f"DOI проверено Crossref: {reference_report['doi_checked']}; "
+                f"клинических тезисов с картой доказательств: {medical_report['claims_checked']}. "
+                f"Пиксельный рендер в серверном генераторе не выполняется; визуальный просмотр должен быть сделан в среде Алисы, если доступен."
             )
             notes = ""
             if warnings or suggestions:
                 notes = " Замечания: " + " ".join((warnings + suggestions)[:8])
+            if reference_report["sources_without_stable_identifier"]:
+                missing_count = len(reference_report["sources_without_stable_identifier"])
+                notes += f" Не удалось автоматически проверить {missing_count} ссылок без DOI/PMID/официального URL; добавьте устойчивые идентификаторы."
             return (
                 f"Презентация создана: {slide_count} слайдов (включая обложку), "
                 f"тема «{selected_design}». Формат PowerPoint 16:9. "
                 f"Текст, фигуры, таблицы и диаграммы редактируются. "
-                f"{direction_text} {quality_text}{notes} Скачать файл: {url}"
+                f"{direction_text} {quality_text}{notes} "
+                f"Проверка медицинской прослеживаемости: {medical_report['status']}. "
+                f"Библиографическая оговорка: Crossref подтверждает DOI и метаданные, но не содержание медицинских тезисов. "
+                f"Скачать файл: {url}"
             )
         except json.JSONDecodeError:
             return "Не удалось прочитать slides_json. Передайте корректный JSON-массив."
