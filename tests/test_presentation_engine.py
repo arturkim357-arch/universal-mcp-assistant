@@ -1,11 +1,15 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
+
+from pptx.util import Inches
 
 from pptx import Presentation
 
 from presentation_engine import (build_presentation, _quality_preflight, _taste_art_direction,
-                                 _fit_font_size, _validate_exported_presentation)
+                                 _fit_font_size, _validate_exported_presentation,
+                                 _verify_slide_references)
 
 
 class PresentationEngineSmokeTests(unittest.TestCase):
@@ -87,6 +91,109 @@ class PresentationEngineSmokeTests(unittest.TestCase):
         self.assertEqual(report["speaker_notes_verified"], 1)
         self.assertEqual(report["geometry"], "passed")
         self.assertEqual(report["package_reopen"], "passed")
+
+    def test_long_six_step_algorithm_uses_wide_grid_without_word_splitting(self):
+        slides = [{
+            "heading": "Диагностический алгоритм",
+            "type": "process",
+            "steps": [
+                "Анамнез и дневник мочеиспусканий",
+                "Осмотр и оценка неврологического статуса",
+                "Общий анализ мочи и бактериологическое исследование по показаниям",
+                "УЗИ почек и мочевого пузыря с определением остаточной мочи",
+                "Урофлоуметрия с оценкой кривой мочеиспускания",
+                "Уродинамическое исследование по клиническим показаниям",
+            ],
+            "notes": "Проверка шестишаговой диагностической схемы.",
+        }]
+        with tempfile.TemporaryDirectory() as directory:
+            output, _ = build_presentation(
+                "Проверка алгоритма", slides, design="clinical", output_dir=directory
+            )
+            deck = Presentation(str(output))
+        slide = deck.slides[1]
+        step_shapes = [
+            shape for shape in slide.shapes
+            if getattr(shape, "has_text_frame", False)
+            and "дневник мочеиспусканий" in (shape.text or "")
+        ]
+        self.assertEqual(len(step_shapes), 1)
+        self.assertGreater(step_shapes[0].width, Inches(4.5))
+
+    def test_closing_extracts_visible_takeaways_from_speaker_notes(self):
+        notes = (
+            "Итоги: нейрогенная дисфункция отражает нарушение нервной регуляции нижних мочевых путей. "
+            "Ранняя диагностика направлена на защиту верхних мочевых путей. "
+            "Подчеркнуть междисциплинарный характер помощи детям."
+        )
+        slides = [{
+            "heading": "Заключение",
+            "type": "closing",
+            "notes": notes,
+        }]
+        with tempfile.TemporaryDirectory() as directory:
+            output, _ = build_presentation(
+                "Проверка заключения", slides, design="clinical", output_dir=directory
+            )
+            deck = Presentation(str(output))
+        visible_text = "\\n".join(
+            shape.text for shape in deck.slides[1].shapes
+            if getattr(shape, "has_text_frame", False)
+        )
+        self.assertIn("нейрогенная дисфункция отражает", visible_text)
+        self.assertIn("Ранняя диагностика направлена", visible_text)
+        self.assertIn("междисциплинарный характер помощи", visible_text)
+
+    def test_font_fit_rejects_unbreakable_long_word(self):
+        with self.assertRaisesRegex(ValueError, "не помещается"):
+            _fit_font_size(
+                "сверхдлинноесложноесоставноесловобезпереноса",
+                1.0, 0.8, 13, 0.06,
+            )
+
+    def test_doi_verification_adds_canonical_reference_slide(self):
+        metadata = {
+            "doi": "10.1000/example",
+            "title": "A verified example article",
+            "authors": [{"family": "Mosiello", "given": "Sofia"}],
+            "family_names": ["Mosiello"],
+            "journal": "Journal of Verified Examples",
+            "year": 2026,
+            "type": "journal-article",
+            "url": "https://doi.org/10.1000/example",
+        }
+        slides = [{
+            "heading": "Evidence",
+            "type": "bullets",
+            "bullets": ["A carefully qualified finding."],
+            "source": "Mosiello et al., Journal of Verified Examples, 2026. DOI: 10.1000/example",
+        }]
+        with patch("presentation_engine._crossref_work", return_value=metadata):
+            report = _verify_slide_references(slides)
+        self.assertEqual(report["doi_checked"], 1)
+        self.assertEqual(slides[-1]["type"], "references")
+        self.assertIn("A verified example article", slides[-1]["references"][0])
+
+    def test_doi_verification_rejects_author_mismatch(self):
+        metadata = {
+            "doi": "10.1000/example",
+            "title": "A verified example article",
+            "authors": [{"family": "Smith", "given": "Alex"}],
+            "family_names": ["Smith"],
+            "journal": "Journal of Verified Examples",
+            "year": 2026,
+            "type": "journal-article",
+            "url": "https://doi.org/10.1000/example",
+        }
+        slides = [{
+            "heading": "Evidence",
+            "type": "bullets",
+            "bullets": ["A claim."],
+            "source": "Mosiello et al., Journal of Verified Examples, 2026. DOI: 10.1000/example",
+        }]
+        with patch("presentation_engine._crossref_work", return_value=metadata):
+            with self.assertRaisesRegex(ValueError, "Библиографическое несоответствие"):
+                _verify_slide_references(slides)
 
     def test_rejects_non_finite_chart_values(self):
         slides = [{
