@@ -88,6 +88,22 @@ class PresentationEngineSmokeTests(unittest.TestCase):
         self.assertEqual(report["geometry"], "passed")
         self.assertEqual(report["package_reopen"], "passed")
 
+    def test_rejects_non_finite_chart_values(self):
+        slides = [{
+            "heading": "Invalid numeric chart",
+            "type": "chart",
+            "chart": {
+                "chart_type": "line",
+                "categories": ["A"],
+                "series": [{"name": "Series", "values": [float("nan")]}],
+            },
+        }]
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaisesRegex(ValueError, "NaN и бесконечность запрещены"):
+                build_presentation(
+                    "Invalid chart values", slides, design="clinical", output_dir=directory
+                )
+
     def test_rejects_more_than_sixty_content_slides(self):
         with self.assertRaises(ValueError):
             build_presentation(
