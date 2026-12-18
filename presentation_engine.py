@@ -479,7 +479,7 @@ def _render_content_slide(prs, item, number, palette):
         # Three concise items can sit on one row. Four to six items switch to a
         # wider two-column grid so long Russian terms never get squeezed into narrow cards.
         one_row = len(cells) <= 3
-        cols = len(cells) if one_row else 2
+        cols = len(cells) if one_row else (2 if len(cells) == 4 else 3)
         rows = math.ceil(len(cells) / cols)
         gap_x = .22
         gap_y = .16
