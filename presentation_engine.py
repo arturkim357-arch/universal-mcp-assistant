@@ -657,9 +657,23 @@ def _render_content_slide(prs, item, number, palette):
     elif kind == "references":
         _heading(slide, title or "Источники", kicker, palette)
         references = item.get("references", item.get("bullets", []))
-        if len(references) > 9:
-            raise ValueError(f"Слайд {number}: максимум 9 источников на одном слайде. Разделите библиографию на несколько страниц.")
-        _add_bullets(slide, references, palette, .9, 1.9, 11.3, 4.65, 13)
+        if not isinstance(references, list) or not references:
+            raise ValueError(f"Слайд {number}: список литературы должен содержать источники.")
+        if len(references) > 6:
+            raise ValueError(f"Слайд {number}: максимум 6 источников на странице. Разделите библиографию на несколько слайдов.")
+        cols = 2
+        rows = math.ceil(len(references) / cols)
+        gap_x, gap_y = .22, .14
+        card_w = (11.85 - gap_x) / 2
+        card_h = (4.55 - gap_y * (rows - 1)) / rows
+        for idx, reference in enumerate(references):
+            col, row = idx % cols, idx // cols
+            x, y = .74 + col * (card_w + gap_x), 1.92 + row * (card_h + gap_y)
+            _rect(slide, x, y, card_w, card_h, palette["panel"], rounded=True)
+            _add_text(slide, f"{idx+1:02d}", x + .16, y + .10, .42, .30, 10,
+                      palette["accent"] if idx % 2 == 0 else palette["accent2"], True)
+            _add_text(slide, str(reference), x + .66, y + .10, card_w - .84,
+                      card_h - .18, 10.5, palette["text"], valign=MSO_ANCHOR.TOP)
     elif kind == "closing":
         takeaways = item.get("takeaways") or item.get("key_points") or item.get("bullets") or []
         if not takeaways:
@@ -1034,7 +1048,7 @@ def _verify_slide_references(slides_data):
                 raise ValueError(
                     "Для автоматически добавляемой библиографии нет места: достигнут лимит содержательных слайдов."
                 )
-            chunk, remaining = remaining[:9], remaining[9:]
+            chunk, remaining = remaining[:6], remaining[6:]
             slides_data.append({
                 "type": "references",
                 "heading": "Проверенные библиографические источники",
