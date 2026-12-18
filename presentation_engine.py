@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import ipaddress
 import json
+import math
 import os
 import re
 import socket
@@ -192,8 +193,8 @@ def _add_notes(slide, item):
     if notes:
         try:
             slide.notes_slide.notes_text_frame.text = str(notes)[:6000]
-        except Exception:
-            pass
+        except Exception as exc:
+            raise RuntimeError(f"Не удалось записать заметки докладчика: {exc}") from exc
 
 
 def _safe_public_image_url(url):
@@ -286,8 +287,13 @@ def _add_chart(slide, item, palette):
         values = entry.get("values", [])
         if len(values) != len(categories):
             raise ValueError("Количество значений должно совпадать с количеством категорий.")
-        normalized.append((str(entry.get("name", "Ряд данных"))[:60],
-                           tuple(float(value) for value in values)))
+        try:
+            numeric_values = tuple(float(value) for value in values)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("Все значения графика должны быть числами.") from exc
+        if not all(math.isfinite(value) for value in numeric_values):
+            raise ValueError("Значения графика должны быть конечными числами; NaN и бесконечность запрещены.")
+        normalized.append((str(entry.get("name", "Ряд данных"))[:60], numeric_values))
     kind = str(chart_data.get("chart_type", "column")).lower()
     kinds = {
         "column": XL_CHART_TYPE.COLUMN_CLUSTERED,
@@ -612,6 +618,61 @@ def build_presentation(title, slides_data, design="auto", subtitle="", output_di
     return output_path, selected_design
 
 
+def _validate_exported_presentation(output_path, slides_data):
+    """Reopen the generated package and verify slide geometry and requested speaker notes."""
+    import zipfile
+    from pptx import Presentation
+
+    if not zipfile.is_zipfile(str(output_path)):
+        raise ValueError("Экспортированный файл не является корректным PPTX/ZIP-пакетом.")
+    try:
+        deck = Presentation(str(output_path))
+    except Exception as exc:
+        raise ValueError(f"PowerPoint не смог повторно открыть экспортированный файл: {exc}") from exc
+
+    expected_slides = len(slides_data) + 1
+    if len(deck.slides) != expected_slides:
+        raise ValueError(
+            f"Проверка PPTX: ожидалось {expected_slides} слайдов, найдено {len(deck.slides)}."
+        )
+
+    width, height = deck.slide_width, deck.slide_height
+    geometry_issues = []
+    notes_verified = 0
+    text_shapes_checked = 0
+    for slide_index, slide in enumerate(deck.slides, 1):
+        for shape in slide.shapes:
+            if shape.left < 0 or shape.top < 0 or shape.left + shape.width > width + 1000 or shape.top + shape.height > height + 1000:
+                geometry_issues.append(f"слайд {slide_index}: объект выходит за границы холста")
+            if getattr(shape, "has_text_frame", False):
+                text = (shape.text or "").strip()
+                if text:
+                    text_shapes_checked += 1
+                    if shape.width <= 0 or shape.height <= 0:
+                        geometry_issues.append(f"слайд {slide_index}: текстовый блок имеет нулевой размер")
+
+        if slide_index > 1:
+            source_item = slides_data[slide_index - 2]
+            expected_notes = str(source_item.get("notes") or source_item.get("speaker_notes") or "").strip()
+            if expected_notes:
+                if not slide.has_notes_slide:
+                    raise ValueError(f"Проверка PPTX: на слайде {slide_index} отсутствуют запрошенные заметки.")
+                actual_notes = slide.notes_slide.notes_text_frame.text or ""
+                if expected_notes[:120] not in actual_notes:
+                    raise ValueError(f"Проверка PPTX: заметки слайда {slide_index} не сохранились полностью.")
+                notes_verified += 1
+
+    if geometry_issues:
+        raise ValueError("Проверка геометрии PPTX не пройдена: " + "; ".join(geometry_issues[:5]))
+    return {
+        "slides": len(deck.slides),
+        "text_shapes_checked": text_shapes_checked,
+        "speaker_notes_verified": notes_verified,
+        "geometry": "passed",
+        "package_reopen": "passed",
+    }
+
+
 def _taste_art_direction(title: str, design: str) -> dict:
     """Deterministic presentation art-direction profile; no external model/API call."""
     profiles = {
@@ -791,6 +852,7 @@ def register_presentation_tools(mcp):
                 design=selected_design,
                 subtitle=subtitle,
             )
+            export_report = _validate_exported_presentation(output_path, slides_data)
             slide_count = len(slides_data) + 1
             url = f"{PUBLIC_BASE_URL}/download/{output_path.name}"
             summary = quality_report["summary"]
@@ -804,7 +866,10 @@ def register_presentation_tools(mcp):
             quality_text = (
                 f"Автопроверка структуры: {quality_report['score']}/100; "
                 f"ошибок {summary['errors']}, предупреждений {summary['warnings']}, "
-                f"замечаний {summary['suggestions']}."
+                f"замечаний {summary['suggestions']}. "
+                f"Проверка экспортированного PPTX: повторное открытие, геометрия и сохранность заметок пройдены; "
+                f"проверено текстовых объектов: {export_report['text_shapes_checked']}, "
+                f"заметок: {export_report['speaker_notes_verified']}."
             )
             notes = ""
             if warnings or suggestions:
