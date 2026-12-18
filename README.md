@@ -11,6 +11,11 @@ MCP server for Alice AI's "Действуй!" mode and other MCP clients.
 - `get_current_datetime`: current UTC timestamp.
 - `extract_key_points`: extracts text paragraphs; it is not AI summarization.
 
+### Agent skills
+- `find_skills`: searches the skills.sh directory for reusable agent skills and returns source links and install commands.
+- `find_skills_guide`: returns the discovery, source-review and safety workflow.
+- MCP-native adaptation of Vercel's public Find Skills workflow. It discovers and guides; it does not write into Alice's private runtime or install third-party code automatically.
+
 ### Research
 - Multi-source scholarly search across OpenAlex, Crossref, Europe PMC and the web.
 - Source reading and research workspace tools.
