@@ -23,6 +23,13 @@ MCP server for Alice AI's "Действуй!" mode and other MCP clients.
 - Uses `python-pptx`; no paid AI API is required for file generation. Public HTTPS image URLs are optional; vector shapes and native PowerPoint objects can be used without external images.
 - Generated files are served from the running Render instance's temporary storage. Download the file promptly; links can expire after an instance restart.
 
+### Design quality (Impeccable-inspired)
+- `impeccable_design_system`: returns practical design-system rules for presentations, interfaces and documents.
+- `impeccable_design_audit`: checks slide JSON structure, density, layout variety, notes and source metadata before generation.
+- `impeccable_design_critique`: prioritizes design issues.
+- `impeccable_design_polish`: returns targeted polish actions without silently rewriting content.
+- This is an MCP-native adaptation of principles from the Apache-2.0 Impeccable project, not its complete upstream CLI/agent-skill installer. Automated checks are heuristic and do not verify factual or medical accuracy.
+
 ### Zero-cost-first multi-model router
 - `model_router_status`: shows configured providers without exposing keys.
 - `list_free_ai_models`: fetches the live OpenRouter catalog and lists models with $0 input and output pricing.
