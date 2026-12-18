@@ -100,16 +100,20 @@ def _fit_font_size(text, width_in, height_in, requested_size, margin_in):
     value = str(text)
     available_width = max(1.0, width_in * 72 - margin_in * 144)
     available_height = max(1.0, height_in * 72 - margin_in * 144)
+    words = re.findall(r"\\S+", value)
     for candidate in [requested_size - step * 0.5 for step in range(
             int(max(0, (requested_size - minimum) * 2)) + 1)]:
         if candidate < minimum:
             continue
+        # Never split an intact word to make a text box appear to fit.
+        if any(len(word) * candidate * 0.62 > available_width for word in words):
+            continue
         chars_per_line = max(1, int(available_width / (candidate * 0.56)))
         line_count = 0
-        for paragraph in value.split("\n"):
+        for paragraph in value.split("\\n"):
             wrapped = textwrap.wrap(
-                paragraph, width=chars_per_line, break_long_words=True,
-                break_on_hyphens=True, replace_whitespace=False,
+                paragraph, width=chars_per_line, break_long_words=False,
+                break_on_hyphens=False, replace_whitespace=False,
             )
             line_count += max(1, len(wrapped))
         max_lines = max(1, int(available_height / (candidate * 1.22)))
@@ -189,7 +193,9 @@ def _add_bullets(slide, bullets, palette, x=.9, y=2.0, w=11.2, h=4.4, size=18):
 
     if not isinstance(bullets, list):
         bullets = [str(bullets)]
-    items = bullets[:7]
+    if len(bullets) > 7:
+        raise ValueError("На одном слайде допускается не более 7 тезисов. Разделите содержимое на несколько слайдов.")
+    items = bullets
     if not items:
         return
     row_h = min(.67, h / len(items))
@@ -466,27 +472,38 @@ def _render_content_slide(prs, item, number, palette):
         cells = item.get("columns", [])
         if not cells:
             cells = [{"title": f"КЛЮЧ {i+1}", "text": v} for i, v in enumerate(item.get("bullets", [])[:6])]
-        max_cells = 6 if kind == "grid" else 4
-        cells = cells[:max_cells]
+        if not cells:
+            raise ValueError(f"Слайд {number}: для композиции {kind} нужны columns или bullets.")
+        if len(cells) > 6:
+            raise ValueError(f"Слайд {number}: в карточной композиции максимум 6 блоков; разделите материал на несколько слайдов.")
+        # Three concise items can sit on one row. Four to six items switch to a
+        # wider two-column grid so long Russian terms never get squeezed into narrow cards.
+        one_row = len(cells) <= 3
+        cols = len(cells) if one_row else 2
+        rows = math.ceil(len(cells) / cols)
+        gap_x = .22
+        gap_y = .16
+        card_w = (11.9 - gap_x * (cols - 1)) / cols
+        card_h = 3.95 if one_row else (4.12 - gap_y * (rows - 1)) / rows
         for j, cell in enumerate(cells):
             if not isinstance(cell, dict):
                 cell = {"title": f"ПУНКТ {j+1}", "text": str(cell)}
-            if kind == "cards":
-                gap = .22
-                card_w = (11.9 - gap * (len(cells) - 1)) / max(1, len(cells))
-                x = .72 + j * (card_w + gap)
-                _rect(slide, x, 2.05, card_w, 3.95, palette["panel"], rounded=True)
-                _rect(slide, x + .22, 2.35, .55, .06, palette["accent"] if j % 2 == 0 else palette["accent2"])
-                _add_text(slide, str(cell.get("title", "")), x + .22, 2.72, card_w - .44, .75, 16, palette["text"], True)
-                _add_text(slide, str(cell.get("text", "")), x + .22, 3.55, card_w - .44, 1.9, 12, palette["muted"], valign=MSO_ANCHOR.TOP)
-            else:
-                col, row = j % 3, j // 3
-                x, y = .78 + col * 4.02, 2.0 + row * 2.08
-                _rect(slide, x, y, 3.78, 1.78, palette["panel"], rounded=True)
-                _add_text(slide, str(cell.get("title", "")), x + .2, y + .18, 3.35, .42, 14,
-                          palette["accent"] if j % 2 == 0 else palette["accent2"], True)
-                _add_text(slide, str(cell.get("text", "")), x + .2, y + .68, 3.35, .85, 12,
-                          palette["text"], valign=MSO_ANCHOR.TOP)
+            col, row = j % cols, j // cols
+            x = .72 + col * (card_w + gap_x)
+            y = 2.05 + row * (card_h + gap_y)
+            _rect(slide, x, y, card_w, card_h, palette["panel"], rounded=True)
+            _rect(slide, x + .22, y + .22, .55, .06,
+                  palette["accent"] if j % 2 == 0 else palette["accent2"])
+            title_h = .40 if one_row else .32
+            body_y = y + (.92 if one_row else .66)
+            body_h = card_h - (1.12 if one_row else .78)
+            _add_text(slide, str(cell.get("title", "")), x + .22, y + .38,
+                      card_w - .44, title_h, 15 if one_row else 13,
+                      palette["text"], True)
+            if cell.get("text"):
+                _add_text(slide, str(cell.get("text", "")), x + .22, body_y,
+                          card_w - .44, max(.42, body_h), 12,
+                          palette["muted"], valign=MSO_ANCHOR.TOP)
     elif kind in ("split", "comparison"):
         _heading(slide, title, kicker, palette)
         left = str(item.get("left", ""))
@@ -502,8 +519,53 @@ def _render_content_slide(prs, item, number, palette):
     elif kind in ("process", "timeline", "roadmap", "agenda", "diagram"):
         _heading(slide, title, kicker, palette)
         steps = item.get("steps", item.get("bullets", []))
-        steps = steps[:6]
-        if steps:
+        if not isinstance(steps, list) or not steps:
+            raise ValueError(f"Слайд {number}: для {kind} передайте непустой список steps.")
+        if len(steps) > 8:
+            raise ValueError(f"Слайд {number}: найдено {len(steps)} шагов. Максимум 8; разделите алгоритм на несколько слайдов.")
+        labels = []
+        for step in steps:
+            if isinstance(step, dict):
+                label = " ".join(str(step.get(key, "")) for key in ("title", "text")).strip()
+            else:
+                label = str(step)
+            labels.append(label)
+        longest_word = max((len(word) for label in labels for word in re.findall(r"\\S+", label)), default=0)
+        use_grid = (
+            len(steps) > 4
+            or longest_word > 17
+            or any(len(label) > 38 for label in labels)
+        )
+        if use_grid:
+            # Responsive 2-column step cards: preserve every step and give
+            # long labels a real text measure instead of splitting words.
+            cols = 2
+            rows = math.ceil(len(steps) / cols)
+            gap_y = .12
+            top = 1.93
+            usable_h = 4.42
+            card_h = (usable_h - gap_y * (rows - 1)) / rows
+            for j, step in enumerate(steps):
+                col, row = j % cols, j // cols
+                x = .75 + col * 6.05
+                y = top + row * (card_h + gap_y)
+                _rect(slide, x, y, 5.82, card_h, palette["panel"], rounded=True)
+                _add_text(slide, f"{j+1:02d}", x + .16, y + .12, .48,
+                          min(.38, card_h - .18), 11, palette["accent"] if j % 2 == 0 else palette["accent2"],
+                          True, align=PP_ALIGN.CENTER)
+                if isinstance(step, dict) and step.get("title"):
+                    _add_text(slide, str(step.get("title", "")), x + .78, y + .08,
+                              4.82, .30, 12, palette["text"], True)
+                    body = str(step.get("text", ""))
+                    if body:
+                        _add_text(slide, body, x + .78, y + .40, 4.82,
+                                  max(.48, card_h - .48), 11.5, palette["muted"],
+                                  valign=MSO_ANCHOR.TOP)
+                else:
+                    _add_text(slide, labels[j], x + .78, y + .10, 4.82,
+                              max(.52, card_h - .18), 12.5, palette["text"], True,
+                              valign=MSO_ANCHOR.MIDDLE)
+        else:
             yline = 3.45
             _rect(slide, 1.0, yline, 11.15, .035, palette["panel"])
             gap = 11.15 / len(steps)
@@ -516,8 +578,7 @@ def _render_content_slide(prs, item, number, palette):
                 dot.line.fill.background()
                 _add_text(slide, f"{j+1:02d}", cx - .28, 2.45, .56, .35, 11, palette["accent"], True,
                           align=PP_ALIGN.CENTER)
-                label = str(step.get("title", "")) + ("\n" + str(step.get("text", "")) if step.get("text") else "") if isinstance(step, dict) else str(step)
-                _add_text(slide, label, cx - gap * .43, 3.85, gap * .86, 1.75, 13,
+                _add_text(slide, labels[j], cx - gap * .43, 3.85, gap * .86, 1.75, 13,
                           palette["text"], True, align=PP_ALIGN.CENTER, valign=MSO_ANCHOR.TOP)
     elif kind == "quote":
         quote = str(item.get("quote", title))
@@ -593,12 +654,37 @@ def _render_content_slide(prs, item, number, palette):
         references = item.get("references", item.get("bullets", []))
         _add_bullets(slide, references[:9], palette, .9, 1.9, 11.3, 4.65, 13)
     elif kind == "closing":
-        _add_text(slide, "ГЛАВНОЕ", .9, 1.15, 10.5, .3, 10, palette["accent"], True)
-        _add_text(slide, title or "Спасибо за внимание", .85, 2.0, 11.0, 1.5, 39,
+        takeaways = item.get("takeaways") or item.get("key_points") or item.get("bullets") or []
+        if not takeaways:
+            notes_text = str(item.get("notes") or item.get("speaker_notes") or "").strip()
+            if notes_text:
+                notes_text = re.sub(r"^(?:итоги|выводы)\\s*:\\s*", "", notes_text, flags=re.I)
+                takeaways = [part.strip() for part in re.split(r"(?<=[.!?])\\s+", notes_text) if len(part.strip()) > 25][:4]
+                takeaways = [
+                    re.sub(r"^(?:подчеркнуть|отметить|указать)\\s+", "", part, flags=re.I).strip()
+                    for part in takeaways
+                ]
+        if not takeaways and item.get("subtitle"):
+            takeaways = [str(item["subtitle"])]
+        if not takeaways:
+            raise ValueError(f"Слайд {number}: заключение должно содержать takeaways/bullets или содержательные заметки докладчика.")
+        if len(takeaways) > 4:
+            raise ValueError(f"Слайд {number}: для заключения максимум 4 вывода; сократите или разделите.")
+        _add_text(slide, "ГЛАВНОЕ", .9, .74, 10.5, .28, 10, palette["accent"], True)
+        _add_text(slide, title or "Заключение", .85, 1.08, 11.0, 1.02, 34,
                   palette["text"], True, "Aptos Display")
-        if item.get("subtitle"):
-            _add_text(slide, item["subtitle"], .9, 4.0, 10.0, .9, 18, palette["muted"])
-        _rect(slide, .9, 5.65, 1.45, .09, palette["accent"])
+        top = 2.28
+        gap_y = .12
+        row_h = min(1.02, (4.12 - gap_y * (len(takeaways) - 1)) / len(takeaways))
+        for idx, takeaway in enumerate(takeaways):
+            value = str(takeaway.get("text", takeaway.get("title", ""))) if isinstance(takeaway, dict) else str(takeaway)
+            y = top + idx * (row_h + gap_y)
+            _rect(slide, .86, y, 11.55, row_h, palette["panel"], rounded=True)
+            _add_text(slide, f"{idx+1:02d}", 1.02, y + .12, .48, min(.42, row_h - .18),
+                      11, palette["accent"] if idx % 2 == 0 else palette["accent2"], True)
+            _add_text(slide, value, 1.68, y + .08, 10.42, row_h - .16,
+                      15, palette["text"], True, valign=MSO_ANCHOR.MIDDLE)
+        _rect(slide, .9, 6.55, 1.45, .07, palette["accent"])
     else:
         _heading(slide, title, kicker, palette)
         bullets = item.get("bullets", [])
