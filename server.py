@@ -56,6 +56,14 @@ register_image_probe(mcp)
 from find_skills_engine import register_skills_tools
 register_skills_tools(mcp)
 
+# Project-installed design, writing and presentation skills.
+from skills_catalog_engine import register_skill_catalog_tools
+register_skill_catalog_tools(mcp)
+
+# UI/UX Pro Max local design knowledge base and BM25 search.
+from ui_ux_pro_max_engine import register_ui_ux_pro_max_tools
+register_ui_ux_pro_max_tools(mcp)
+
 # Independent public-web OSINT search tools (no Blackbird source bundled).
 from public_osint_engine import register_public_osint_tools
 register_public_osint_tools(mcp)

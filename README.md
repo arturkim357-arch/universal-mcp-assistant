@@ -117,3 +117,14 @@ After deployment:
 - `public_osint_guide`: sources, limits and safe-use guidance.
 
 This is an independent passive public-source implementation, not a feature-equivalent Blackbird clone. It does not bundle third-party OSINT source code, access private accounts, bypass authentication, extract credentials, exploit vulnerabilities or scan ports. Results are leads, not identity verification. Domain checks reject local and non-public IP destinations.
+
+## Installed agent skills for Alice
+
+Project-level skills are bundled under `skills/` and exposed through MCP tools:
+- `list_installed_agent_skills` — lists installed skills.
+- `read_installed_agent_skill(skill_name, reference_path?)` — loads a skill or an approved reference file.
+- `ui_ux_pro_max_search(query, domain?, stack?, max_results?)` — searches the local UI/UX Pro Max BM25 catalog.
+- `ui_ux_pro_max_design_system(query, project_name?, variance?, motion?, density?)` — generates a non-persisted design-system recommendation.
+- `ui_ux_pro_max_guide` — describes the local catalog.
+
+Installed: Frontend Slides (MIT), UI/UX Pro Max (MIT), Impeccable (Apache-2.0), Humanizer (MIT), and an original project-authored PPTX workflow. Third-party skill documents are accompanied by their license files and source attribution. Shell scripts and external deployment actions are not executed by the MCP skill reader. PPTX authoring routes to the existing editable PowerPoint engine; Impeccable routes to the existing design-review MCP tools.
