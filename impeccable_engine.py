@@ -79,6 +79,50 @@ def audit_slides(slides: list[dict[str, Any]], design: str = "auto") -> dict[str
         if isinstance(bullets, list) and any(len(str(x)) > 180 for x in bullets):
             findings.append({"severity": "warning", "code": "long_bullet",
                              "message": f"Слайд {index}: один или несколько пунктов слишком длинные."})
+        if layout in {"cards", "grid"}:
+            cells = slide.get("columns", [])
+            if not cells:
+                bullets_for_cards = slide.get("bullets", [])
+                cells = bullets_for_cards
+            if len(cells) > 6:
+                findings.append({"severity": "error", "code": "too_many_cards",
+                                 "message": f"Слайд {index}: {len(cells)} элементов в карточной композиции. Генератор поддерживает максимум 6; разделите материал без потери пунктов."})
+            elif len(cells) in (4, 5, 6):
+                findings.append({"severity": "info", "code": "adaptive_card_grid",
+                                 "message": f"Слайд {index}: {len(cells)} карточек будут разложены в адаптивную сетку, а не в узкие колонки."})
+
+        if layout in {"process", "timeline", "roadmap", "agenda", "diagram"}:
+            steps = slide.get("steps", slide.get("bullets", []))
+            if not isinstance(steps, list) or not steps:
+                findings.append({"severity": "error", "code": "missing_process_steps",
+                                 "message": f"Слайд {index}: для алгоритма нужен непустой список steps."})
+            elif len(steps) > 8:
+                findings.append({"severity": "error", "code": "too_many_process_steps",
+                                 "message": f"Слайд {index}: {len(steps)} шагов. Разделите алгоритм на слайды, не сокращая смысл."})
+            else:
+                labels = [
+                    (" ".join(str(step.get(k, "")) for k in ("title", "text")) if isinstance(step, dict) else str(step))
+                    for step in steps
+                ]
+                requires_grid = (
+                    len(steps) > 4
+                    or any(len(word) > 17 for label in labels for word in label.split())
+                    or any(len(label) > 38 for label in labels)
+                )
+                if requires_grid:
+                    findings.append({"severity": "info", "code": "adaptive_process_grid",
+                                     "message": f"Слайд {index}: длинный алгоритм будет автоматически перестроен в широкую двухколоночную схему."})
+
+        if layout == "closing":
+            visible_takeaways = (
+                slide.get("takeaways") or slide.get("key_points") or
+                slide.get("bullets") or slide.get("subtitle")
+            )
+            speaker_notes = str(slide.get("notes") or slide.get("speaker_notes") or "").strip()
+            if not visible_takeaways and not speaker_notes:
+                findings.append({"severity": "error", "code": "empty_closing",
+                                 "message": f"Слайд {index}: заключение пустое. Добавьте takeaways/bullets или содержательные заметки, из которых можно извлечь итог."})
+
         if layout == "chart":
             chart = slide.get("chart", slide.get("data", {}))
             if not isinstance(chart, dict) or not chart.get("categories") or not chart.get("series"):
