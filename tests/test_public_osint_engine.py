@@ -25,6 +25,10 @@ class PublicOsintTests(unittest.TestCase):
             {
                 "osint_public_username_search",
                 "osint_public_email_search",
+                "osint_public_phone_search",
+                "osint_domain_recon",
+                "osint_domain_public_artifacts",
+                "osint_domain_security_files",
                 "public_osint_guide",
             },
         )
@@ -37,10 +41,20 @@ class PublicOsintTests(unittest.TestCase):
         result = self.mcp.tools["osint_public_email_search"]("not-an-email")
         self.assertIn("корректный email", result)
 
-    def test_guide_discloses_limits(self):
+    def test_invalid_phone_rejected_before_search(self):
+        result = self.mcp.tools["osint_public_phone_search"]("abc")
+        self.assertIn("Некорректный формат телефона", result)
+
+    def test_invalid_domain_rejected_before_network(self):
+        result = self.mcp.tools["osint_domain_recon"]("localhost")
+        self.assertIn("корректное доменное имя", result)
+
+    def test_guide_discloses_limits_and_sources(self):
         result = self.mcp.tools["public_osint_guide"]()
         self.assertIn("не гарантирует полноту", result)
-        self.assertIn("не подтверждает личность", result)
+        self.assertIn("не доказывают личность", result)
+        self.assertIn("crt.sh", result)
+        self.assertIn("Wayback Machine", result)
 
 
 if __name__ == "__main__":
