@@ -144,6 +144,42 @@ class PresentationEngineSmokeTests(unittest.TestCase):
         self.assertIn("Ранняя диагностика направлена", visible_text)
         self.assertIn("междисциплинарный характер помощи", visible_text)
 
+    def test_six_long_references_render_in_two_columns(self):
+        slides = [{
+            "heading": "References",
+            "type": "references",
+            "references": [
+                f"Author {i}. A detailed clinical review of pediatric lower urinary tract dysfunction. Journal of Pediatric Urology. 2026. https://doi.org/10.1000/example-{i}"
+                for i in range(1, 7)
+            ],
+            "notes": "Bibliography layout smoke test.",
+        }]
+        with tempfile.TemporaryDirectory() as directory:
+            output, _ = build_presentation(
+                "Bibliography layout", slides, design="academic", output_dir=directory
+            )
+            deck = Presentation(str(output))
+        ref_texts = [
+            shape.text for shape in deck.slides[1].shapes
+            if getattr(shape, "has_text_frame", False) and "A detailed clinical review" in (shape.text or "")
+        ]
+        self.assertEqual(len(ref_texts), 6)
+
+    def test_export_validation_detects_unbreakable_table_cell(self):
+        slides = [{
+            "heading": "Wide but unbreakable table cell",
+            "type": "table",
+            "headers": ["Item"],
+            "rows": [["сверхдлинноесложноесоставноесловобезпереноса" * 4]],
+            "notes": "This intentionally invalid cell tests the post-export text-fit check.",
+        }]
+        with tempfile.TemporaryDirectory() as directory:
+            output, _ = build_presentation(
+                "Table overflow test", slides, design="clinical", output_dir=directory
+            )
+            with self.assertRaisesRegex(ValueError, "переполнение ячейки таблицы"):
+                _validate_exported_presentation(output, slides)
+
     def test_font_fit_rejects_unbreakable_long_word(self):
         with self.assertRaisesRegex(ValueError, "не помещается"):
             _fit_font_size(
