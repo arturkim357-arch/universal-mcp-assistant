@@ -1098,8 +1098,8 @@ def _verify_slide_references(slides_data):
             if not isinstance(current, list):
                 current = [str(current)]
             merged = list(dict.fromkeys([str(value) for value in current] + reference_texts))
-            existing["references"] = merged[:9]
-            remaining = merged[9:]
+            existing["references"] = merged[:6]
+            remaining = merged[6:]
         else:
             remaining = reference_texts
         while remaining:
@@ -1278,8 +1278,8 @@ def register_presentation_tools(mcp):
                 f"Автопроверка структуры: {quality_report['score']}/100; "
                 f"ошибок {summary['errors']}, предупреждений {summary['warnings']}, "
                 f"замечаний {summary['suggestions']}. "
-                f"Проверка экспортированного PPTX: открытие, геометрия, пересечения текстовых блоков "
-                f"и заметки пройдены; текстовых объектов {export_report['text_shapes_checked']}, "
+                f"Проверка экспортированного PPTX: открытие, геометрия, оценка вмещения текста, "
+                f"пересечения текстовых блоков и заметки пройдены; текстовых объектов {export_report['text_shapes_checked']}, "
                 f"заметок {export_report['speaker_notes_verified']}. "
                 f"DOI проверено Crossref: {reference_report['doi_checked']}."
             )
