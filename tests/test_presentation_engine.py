@@ -9,7 +9,8 @@ from pptx import Presentation
 
 from presentation_engine import (build_presentation, _quality_preflight, _taste_art_direction,
                                  _fit_font_size, _validate_exported_presentation,
-                                 _verify_slide_references)
+                                 _verify_slide_references, _validate_claim_evidence,
+                                 _is_medical_topic)
 
 
 class PresentationEngineSmokeTests(unittest.TestCase):
@@ -143,6 +144,34 @@ class PresentationEngineSmokeTests(unittest.TestCase):
         self.assertIn("нейрогенная дисфункция отражает", visible_text)
         self.assertIn("Ранняя диагностика направлена", visible_text)
         self.assertIn("междисциплинарный характер помощи", visible_text)
+
+    def test_medical_claims_require_full_text_evidence_records(self):
+        slides = [{
+            "heading": "Патофизиология",
+            "type": "bullets",
+            "bullets": ["Ключевой клинический тезис."],
+        }]
+        self.assertTrue(_is_medical_topic("Нейрогенная дисфункция мочевого пузыря у детей", slides, "academic"))
+        with self.assertRaisesRegex(ValueError, "отсутствует claim_evidence"):
+            _validate_claim_evidence(slides, medical=True)
+
+    def test_medical_claim_evidence_requires_full_text_and_locator(self):
+        slides = [{
+            "heading": "Патофизиология",
+            "type": "bullets",
+            "bullets": ["Ключевой клинический тезис."],
+            "claim_evidence": [{
+                "claim": "Ключевой клинический тезис.",
+                "source": "Guideline, DOI: 10.1000/example",
+                "location": "Раздел 4.2, таблица 3",
+                "supporting_passage": "Подробный пересказ соответствующего фрагмента полного текста источника.",
+                "source_access": "guideline_full_text",
+                "status": "supports",
+            }],
+        }]
+        report = _validate_claim_evidence(slides, medical=True)
+        self.assertEqual(report["status"], "passed")
+        self.assertEqual(report["claims_checked"], 1)
 
     def test_six_long_references_render_in_two_columns(self):
         slides = [{
