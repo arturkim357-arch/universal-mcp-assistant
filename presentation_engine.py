@@ -220,8 +220,12 @@ def _add_footer(slide, number, palette, source_text=""):
 def _source_line(item):
     sources = item.get("sources", item.get("source", ""))
     if isinstance(sources, list):
-        return "Источник: " + " · ".join(str(x) for x in sources[:3])
-    return ("Источник: " + str(sources)) if sources else ""
+        value = "Источник: " + " · ".join(str(x) for x in sources[:3])
+    else:
+        value = ("Источник: " + str(sources)) if sources else ""
+    # Full bibliographic records belong on the references slide; keep the footer
+    # to one readable line so it cannot collide with the slide number.
+    return value if len(value) <= 185 else value[:182].rstrip() + "…"
 
 
 def _add_notes(slide, item):
@@ -788,8 +792,62 @@ def _validate_exported_presentation(output_path, slides_data):
                     text_shapes_checked += 1
                     if shape.width <= 0 or shape.height <= 0:
                         geometry_issues.append(f"слайд {slide_index}: текстовый блок имеет нулевой размер")
+                    else:
+                        sizes = [
+                            run.font.size.pt
+                            for paragraph in shape.text_frame.paragraphs
+                            for run in paragraph.runs if run.font.size is not None
+                        ]
+                        if not sizes:
+                            sizes = [
+                                paragraph.font.size.pt
+                                for paragraph in shape.text_frame.paragraphs
+                                if paragraph.font.size is not None
+                            ]
+                        font_size = max(sizes) if sizes else 18
+                        margins = [
+                            shape.text_frame.margin_left, shape.text_frame.margin_right,
+                            shape.text_frame.margin_top, shape.text_frame.margin_bottom,
+                        ]
+                        margin_in = max(margins or [0]) / 914400
+                        try:
+                            _fit_font_size(
+                                text, shape.width / 914400, shape.height / 914400,
+                                font_size, margin_in,
+                            )
+                        except ValueError:
+                            geometry_issues.append(
+                                f"слайд {slide_index}: возможное переполнение текстового блока «{text[:75]}»"
+                            )
                     text_boxes.append((shape.left, shape.top, shape.left + shape.width,
                                        shape.top + shape.height, text[:90].replace("\\n", " ")))
+            if getattr(shape, "has_table", False):
+                for row_index, row in enumerate(shape.table.rows):
+                    for column_index, cell in enumerate(row.cells):
+                        cell_text = (cell.text or "").strip()
+                        if not cell_text:
+                            continue
+                        text_shapes_checked += 1
+                        cell_sizes = [
+                            run.font.size.pt
+                            for paragraph in cell.text_frame.paragraphs
+                            for run in paragraph.runs if run.font.size is not None
+                        ]
+                        cell_font_size = max(cell_sizes) if cell_sizes else 11
+                        cell_margins = [
+                            cell.margin_left, cell.margin_right, cell.margin_top, cell.margin_bottom
+                        ]
+                        cell_margin = max(cell_margins or [0]) / 914400
+                        try:
+                            _fit_font_size(
+                                cell_text, cell.width / 914400, cell.height / 914400,
+                                cell_font_size, cell_margin,
+                            )
+                        except ValueError:
+                            geometry_issues.append(
+                                f"слайд {slide_index}: возможное переполнение ячейки таблицы "
+                                f"{row_index+1}:{column_index+1}"
+                            )
         for first in range(len(text_boxes)):
             for second in range(first + 1, len(text_boxes)):
                 a, b = text_boxes[first], text_boxes[second]
@@ -822,6 +880,7 @@ def _validate_exported_presentation(output_path, slides_data):
         "speaker_notes_verified": notes_verified,
         "geometry": "passed",
         "text_overlap": "passed",
+        "text_fit_estimate": "passed",
         "package_reopen": "passed",
     }
 
