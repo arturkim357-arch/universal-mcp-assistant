@@ -100,7 +100,7 @@ def _fit_font_size(text, width_in, height_in, requested_size, margin_in):
     value = str(text)
     available_width = max(1.0, width_in * 72 - margin_in * 144)
     available_height = max(1.0, height_in * 72 - margin_in * 144)
-    words = re.findall(r"\\S+", value)
+    words = re.findall(r"\S+", value)
     for candidate in [requested_size - step * 0.5 for step in range(
             int(max(0, (requested_size - minimum) * 2)) + 1)]:
         if candidate < minimum:
@@ -110,7 +110,7 @@ def _fit_font_size(text, width_in, height_in, requested_size, margin_in):
             continue
         chars_per_line = max(1, int(available_width / (candidate * 0.56)))
         line_count = 0
-        for paragraph in value.split("\\n"):
+        for paragraph in value.split("\n"):
             wrapped = textwrap.wrap(
                 paragraph, width=chars_per_line, break_long_words=False,
                 break_on_hyphens=False, replace_whitespace=False,
@@ -530,7 +530,7 @@ def _render_content_slide(prs, item, number, palette):
             else:
                 label = str(step)
             labels.append(label)
-        longest_word = max((len(word) for label in labels for word in re.findall(r"\\S+", label)), default=0)
+        longest_word = max((len(word) for label in labels for word in re.findall(r"\S+", label)), default=0)
         use_grid = (
             len(steps) > 4
             or longest_word > 17
@@ -658,10 +658,10 @@ def _render_content_slide(prs, item, number, palette):
         if not takeaways:
             notes_text = str(item.get("notes") or item.get("speaker_notes") or "").strip()
             if notes_text:
-                notes_text = re.sub(r"^(?:итоги|выводы)\\s*:\\s*", "", notes_text, flags=re.I)
-                takeaways = [part.strip() for part in re.split(r"(?<=[.!?])\\s+", notes_text) if len(part.strip()) > 25][:4]
+                notes_text = re.sub(r"^(?:итоги|выводы)\s*:\s*" , "", notes_text, flags=re.I)
+                takeaways = [part.strip() for part in re.split(r"(?<=[.!?])\s+", notes_text) if len(part.strip()) > 25][:4]
                 takeaways = [
-                    re.sub(r"^(?:подчеркнуть|отметить|указать)\\s+", "", part, flags=re.I).strip()
+                    re.sub(r"^(?:подчеркнуть|отметить|указать)\s+", "", part, flags=re.I).strip()
                     for part in takeaways
                 ]
         if not takeaways and item.get("subtitle"):
@@ -954,7 +954,7 @@ def _verify_slide_references(slides_data):
         if matches:
             for doi in matches:
                 doi_sources.setdefault(doi.lower(), []).append(value)
-        elif not re.search(r"(?:https?://|\\bPMID\\s*[:#]?\\s*\\d+)", value, re.I):
+        elif not re.search(r"(?:https?://|\bPMID\s*[:#]?\s*\d+)", value, re.I):
             unverified_sources.append(value)
 
     verified = []
@@ -963,10 +963,10 @@ def _verify_slide_references(slides_data):
         # When a citation explicitly says "Surname et al." / "Surname и др.",
         # compare the named first author with Crossref rather than trusting the text.
         for citation in citations:
-            prefix = re.split(r"\\bet\\s+al\\.?|и\\s+др\\.?", citation, maxsplit=1, flags=re.I)[0]
-            prefix = re.sub(r"^\\s*Источник\\s*:\\s*", "", prefix, flags=re.I).strip()
+            prefix = re.split(r"\bet\s+al\.?|и\s+др\.?", citation, maxsplit=1, flags=re.I)[0]
+            prefix = re.sub(r"^\s*Источник\s*:\s*" , "", prefix, flags=re.I).strip()
             first_token = re.match(r"([A-Za-zА-ЯЁ][A-Za-zА-ЯЁ'’-]+)", prefix)
-            if first_token and re.search(r"(?:et\\s+al\\.?|и\\s+др\\.?)", citation, re.I):
+            if first_token and re.search(r"(?:et\s+al\.?|и\s+др\.?)", citation, re.I):
                 claimed = first_token.group(1).lower()
                 actual = [name.lower() for name in metadata["family_names"]]
                 if actual and claimed not in actual:
@@ -975,7 +975,7 @@ def _verify_slide_references(slides_data):
                         f"с первым автором {metadata['family_names'][0]}, а в слайде указан {first_token.group(1)}. "
                         "Исправьте источник до экспорта."
                     )
-            years = [int(value) for value in re.findall(r"\\b(?:19|20)\\d{2}\\b", citation)]
+            years = [int(value) for value in re.findall(r"\b(?:19|20)\d{2}\b", citation)]
             if years and metadata["year"] and any(abs(year - metadata["year"]) > 1 for year in years):
                 raise ValueError(
                     f"Библиографическое несоответствие: DOI {doi} имеет год {metadata['year']} по Crossref, "
