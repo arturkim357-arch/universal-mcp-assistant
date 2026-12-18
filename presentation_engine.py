@@ -1131,6 +1131,108 @@ def _verify_slide_references(slides_data):
     }
 
 
+def _is_medical_topic(title, slides_data, design="auto"):
+    medical_terms = re.compile(
+        r"медицин|клинич|педиатр|уролог|андролог|мочев|почек|почечн| "
+        r"невроген|детрузор|мочеиспуск|недержан|рефлюкс|гидронефроз| "
+        r"диагностик|лечени|пациент|заболеван|анатом|medical|clinical| "
+        r"pediatric|paediatric|urolog|neurogenic|bladder|kidney|renal|patient|treatment|diagnos",
+        re.I,
+    )
+    if design in {"clinical", "medical_dark"}:
+        return True
+    if medical_terms.search(str(title or "")):
+        return True
+    for slide in slides_data:
+        if medical_terms.search(str(slide.get("heading", ""))):
+            return True
+    return False
+
+
+def _validate_claim_evidence(slides_data, medical=False):
+    """Require a traceable full-text evidence record for substantive medical slides."""
+    if not medical:
+        return {"medical_mode": False, "slides_checked": 0, "claims_checked": 0, "status": "not_required"}
+
+    excluded = {"section", "references", "closing"}
+    checked_slides = 0
+    checked_claims = 0
+    issues = []
+    accepted_access = {"full_text", "guideline_full_text"}
+    accepted_status = {"supports", "partially_supports"}
+    for index, slide in enumerate(slides_data, 1):
+        kind = str(slide.get("type", "bullets")).lower()
+        if kind in excluded:
+            continue
+        evidence = slide.get("claim_evidence")
+        if not isinstance(evidence, list) or not evidence:
+            issues.append(
+                f"Слайд {index} «{slide.get('heading', '')}»: отсутствует claim_evidence. "
+                "Добавьте для каждого ключевого медицинского тезиса источник, место в полном тексте и оценку поддержки."
+            )
+            continue
+        checked_slides += 1
+        for claim_index, entry in enumerate(evidence, 1):
+            if not isinstance(entry, dict):
+                issues.append(f"Слайд {index}, доказательство {claim_index}: ожидается объект.")
+                continue
+            required = ("claim", "source", "location", "supporting_passage", "source_access", "status")
+            missing = [field for field in required if not str(entry.get(field, "")).strip()]
+            if missing:
+                issues.append(
+                    f"Слайд {index}, доказательство {claim_index}: отсутствуют поля {', '.join(missing)}."
+                )
+                continue
+            access = str(entry["source_access"]).strip().lower()
+            if access not in accepted_access:
+                issues.append(
+                    f"Слайд {index}, доказательство {claim_index}: источник не прочитан полностью "
+                    f"(source_access={access}). Аннотации и метаданных недостаточно для клинического тезиса."
+                )
+            status = str(entry["status"]).strip().lower()
+            if status not in accepted_status:
+                issues.append(
+                    f"Слайд {index}, доказательство {claim_index}: статус {status} не подтверждает тезис. "
+                    "Переформулируйте тезис, найдите другой источник или явно обозначьте неопределённость."
+                )
+            if status == "partially_supports" and not str(entry.get("qualification", "")).strip():
+                issues.append(
+                    f"Слайд {index}, доказательство {claim_index}: для частичной поддержки нужна клиническая оговорка (qualification)."
+                )
+            source_value = str(entry.get("source", ""))
+            stable_id = (
+                _DOI_PATTERN.search(source_value)
+                or re.search(r"\\bPMID\\s*[:#]?\\s*\\d+", source_value, re.I)
+                or re.search(r"https?://", source_value, re.I)
+            )
+            if not stable_id:
+                issues.append(
+                    f"Слайд {index}, доказательство {claim_index}: у источника нет DOI, PMID или официальной URL-ссылки."
+                )
+            if len(str(entry.get("supporting_passage", ""))) < 35:
+                issues.append(
+                    f"Слайд {index}, доказательство {claim_index}: фрагмент/пересказ подтверждения слишком короткий для проверки."
+                )
+            checked_claims += 1
+
+    if issues:
+        raise ValueError(
+            "Проверка доказательств остановила экспорт медицинской презентации. "
+            + " ".join(issues[:12])
+            + " Исправьте карту доказательств и повторите сборку; не удаляйте клинические оговорки и источники."
+        )
+    return {
+        "medical_mode": True,
+        "slides_checked": checked_slides,
+        "claims_checked": checked_claims,
+        "status": "passed",
+        "note": (
+            "Проверена структурная прослеживаемость тезисов до идентифицированного полного текста/раздела руководства. "
+            "Это не автоматическая оценка GRADE и не доказательство истинности пересказа."
+        ),
+    }
+
+
 def _cleanup_old_files():
     cutoff = datetime.now(timezone.utc) - timedelta(days=7)
     try:
