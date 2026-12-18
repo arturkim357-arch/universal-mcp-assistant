@@ -30,6 +30,13 @@ MCP server for Alice AI's "Действуй!" mode and other MCP clients.
 - `impeccable_design_polish`: returns targeted polish actions without silently rewriting content.
 - This is an MCP-native adaptation of principles from the Apache-2.0 Impeccable project, not its complete upstream CLI/agent-skill installer. Automated checks are heuristic and do not verify factual or medical accuracy.
 
+### Creative direction and motion (Taste + Animate-inspired)
+- `taste_design_direction`: turns a brief into an art direction and coherent design-system rules; supports web, product, dashboard, presentations, documents, brand, images and medical visuals.
+- `taste_design_critique`: critiques a written design brief/specification and prioritizes improvements; it does not claim to inspect screenshots or run a browser.
+- `animate_motion_plan`: decides whether motion is justified, then proposes implementation principles and accessible CSS guidance with hover gating and reduced-motion handling.
+- These are MCP-native adaptations inspired by the MIT-licensed public projects [Taste Skill](https://github.com/Leonxlnx/taste-skill) and [Emil Kowalski's skills](https://github.com/emilkowalski/skills). They do not install upstream CLIs, scripts, image libraries or browser checkers, and do not claim full feature parity.
+- For medical visuals, anatomical accuracy and legibility take priority over decorative effects. PowerPoint slides are static; motion guidance applies to web/UI/video implementations unless an animation-capable output is separately requested.
+
 ### Zero-cost-first multi-model router
 - `model_router_status`: shows configured providers without exposing keys.
 - `list_free_ai_models`: fetches the live OpenRouter catalog and lists models with $0 input and output pricing.
