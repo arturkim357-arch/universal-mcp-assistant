@@ -953,6 +953,13 @@ def _source_strings(slides_data):
                 values.append(value.strip())
             elif isinstance(value, list):
                 values.extend(str(entry).strip() for entry in value if str(entry).strip())
+        evidence = slide.get("claim_evidence", [])
+        if isinstance(evidence, list):
+            values.extend(
+                str(entry.get("source", "")).strip()
+                for entry in evidence
+                if isinstance(entry, dict) and str(entry.get("source", "")).strip()
+            )
     return list(dict.fromkeys(values))
 
 
@@ -1202,7 +1209,7 @@ def _validate_claim_evidence(slides_data, medical=False):
             source_value = str(entry.get("source", ""))
             stable_id = (
                 _DOI_PATTERN.search(source_value)
-                or re.search(r"\\bPMID\\s*[:#]?\\s*\\d+", source_value, re.I)
+                or re.search(r"\bPMID\s*[:#]?\s*\d+", source_value, re.I)
                 or re.search(r"https?://", source_value, re.I)
             )
             if not stable_id:
@@ -1292,6 +1299,7 @@ def register_presentation_tools(mcp):
         slides_json — JSON-массив с объектами слайдов. Один объект = один содержательный слайд.
         Поддерживаемые поля:
         heading, type, kicker, subtitle, bullets, takeaways/key_points, columns:[{title,text}], steps,
+        claim_evidence:[{claim,source,location,supporting_passage,source_access,status,qualification}],
         left_title, right_title, left, right, quote, author, stats:[{value,label}],
         value, label, image_url, chart:{chart_type,categories,series:[{name,values}],show_values,caption},
         headers, rows, quadrants:[{title,text} x4], references, source/sources, notes/speaker_notes.
@@ -1315,8 +1323,20 @@ def register_presentation_tools(mcp):
         - Явно переданные DOI проверяются по Crossref; при успешной проверке добавляется отдельный
           слайд с каноническими библиографическими метаданными. Ошибка DOI/несовпадение автора или года
           блокирует экспорт. Источники без стабильного идентификатора отмечаются как непроверенные.
-        - После экспорта PPTX повторно открывается; проверяются геометрия, заметки и пересечения
-          текстовых блоков. Это не заменяет медицинскую проверку содержания и рендер в PowerPoint.
+        - Для медицинских презентаций каждый содержательный слайд (кроме разделителей и библиографии)
+          обязан иметь claim_evidence: точный тезис, DOI/PMID/официальный URL, страницу/таблицу/раздел,
+          краткий подтверждающий пересказ, уровень доступа full_text/guideline_full_text и статус
+          supports или partially_supports. Для partial обязателен qualification. Одних метаданных или
+          аннотации недостаточно; противоречивые и неясные тезисы не выдаются как подтверждённые.
+        - После экспорта PPTX повторно открывается; проверяются геометрия, заметки, примерное
+          вмещение текста, таблицы и пересечения текстовых блоков.
+        - При ошибке preflight/export НЕ показывай пользователю внутреннюю ошибку с первой попытки:
+          исправь структуру/перенос/макет без изменения фактов, чисел, единиц, оговорок и источников,
+          затем повтори сборку (не более 3 попыток). При несовпадении DOI заново проверь публикацию,
+          не удаляй источник ради прохождения теста. После успешного экспорта, если в среде Алисы
+          доступно рендерирование PPTX в изображения/PDF, просмотри каждый слайд и исправь реальные
+          дефекты до выдачи. Если рендер недоступен, честно укажи, что пиксельная проверка не выполнена.
+          Не заявляй о визуальном аудите только на основании структурного балла.
 
         Рекомендации по качеству:
         - Для большой учебной лекции, мастер-класса или конференционного доклада обычно готовьте
@@ -1354,8 +1374,11 @@ def register_presentation_tools(mcp):
                 slides_data = slides_data.get("slides")
             if not isinstance(slides_data, list) or not slides_data:
                 return "Передайте непустой массив слайдов."
-            reference_report = _verify_slide_references(slides_data)
             selected_design = _pick_design(title, design)
+            medical_report = _validate_claim_evidence(
+                slides_data, _is_medical_topic(title, slides_data, selected_design)
+            )
+            reference_report = _verify_slide_references(slides_data)
             quality_report = _quality_preflight(slides_data, selected_design)
             art_direction = _taste_art_direction(title, selected_design)
             _cleanup_old_files()
@@ -1383,7 +1406,8 @@ def register_presentation_tools(mcp):
                 f"Проверка экспортированного PPTX: открытие, геометрия, оценка вмещения текста, "
                 f"пересечения текстовых блоков и заметки пройдены; текстовых объектов {export_report['text_shapes_checked']}, "
                 f"заметок {export_report['speaker_notes_verified']}. "
-                f"DOI проверено Crossref: {reference_report['doi_checked']}."
+                f"DOI проверено Crossref: {reference_report['doi_checked']}; "
+                f"клинических тезисов с картой доказательств: {medical_report['claims_checked']}."
             )
             notes = ""
             if warnings or suggestions:
@@ -1396,6 +1420,7 @@ def register_presentation_tools(mcp):
                 f"тема «{selected_design}». Формат PowerPoint 16:9. "
                 f"Текст, фигуры, таблицы и диаграммы редактируются. "
                 f"{direction_text} {quality_text}{notes} "
+                f"Проверка медицинской прослеживаемости: {medical_report['status']}. "
                 f"Библиографическая оговорка: Crossref подтверждает DOI и метаданные, но не содержание медицинских тезисов. "
                 f"Скачать файл: {url}"
             )
