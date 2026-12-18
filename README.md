@@ -106,3 +106,14 @@ After deployment:
 - Render Free services can sleep when idle.
 - Successful deployment does not by itself guarantee acceptance by Alice; test the MCP endpoint in Alice's plugin form.
 - Not a medical device or clinical decision-support system.
+
+### Independent Public OSINT
+
+- `osint_public_username_search`: searches public search-engine-indexed pages for usernames across selected platforms.
+- `osint_public_email_search` and `osint_public_phone_search`: search exact public web mentions only.
+- `osint_domain_recon`: passive DNS, RDAP, Certificate Transparency and public HTTP security headers.
+- `osint_domain_public_artifacts`: certificate-derived hostnames and historical public URLs from Wayback CDX.
+- `osint_domain_security_files`: reads public `security.txt` and `robots.txt`.
+- `public_osint_guide`: sources, limits and safe-use guidance.
+
+This is an independent passive public-source implementation, not a feature-equivalent Blackbird clone. It does not bundle third-party OSINT source code, access private accounts, bypass authentication, extract credentials, exploit vulnerabilities or scan ports. Results are leads, not identity verification. Domain checks reject local and non-public IP destinations.
