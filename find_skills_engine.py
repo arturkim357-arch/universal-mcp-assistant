@@ -7,7 +7,6 @@ https://github.com/vercel-labs/skills/tree/main/skills/find-skills
 import re
 from urllib.parse import urlparse
 
-from ddgs import DDGS
 
 
 SKILL_GUIDE = """# Find Skills
@@ -83,6 +82,7 @@ def register_skills_tools(mcp):
             return "Укажите задачу или область поиска минимум двумя символами."
         limit = max(1, min(int(max_results), 10))
         try:
+            from ddgs import DDGS
             results = DDGS().text(f"site:skills.sh {query}", max_results=limit)
             items = []
             for item in results or []:
