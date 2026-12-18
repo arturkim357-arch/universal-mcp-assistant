@@ -4,7 +4,7 @@ from pathlib import Path
 
 from pptx import Presentation
 
-from presentation_engine import build_presentation
+from presentation_engine import build_presentation, _quality_preflight, _taste_art_direction
 
 
 class PresentationEngineSmokeTests(unittest.TestCase):
@@ -83,6 +83,28 @@ class PresentationEngineSmokeTests(unittest.TestCase):
                 output_dir=directory,
             )
         self.assertEqual(theme, "clinical")
+
+
+    def test_quality_preflight_stops_on_invalid_chart_before_export(self):
+        slides = [
+            {"heading": "Broken chart", "type": "chart", "bullets": ["No chart data"]}
+        ]
+        with self.assertRaisesRegex(ValueError, "Проверка качества остановила экспорт"):
+            _quality_preflight(slides, "clinical")
+
+    def test_quality_preflight_reports_warnings_without_rewriting_content(self):
+        slides = [
+            {"heading": "Dense list", "type": "bullets",
+             "bullets": ["a", "b", "c", "d", "e", "f", "g"]}
+        ]
+        report = _quality_preflight(slides, "clinical")
+        self.assertGreater(report["summary"]["warnings"], 0)
+        self.assertEqual(len(slides[0]["bullets"]), 7)
+
+    def test_taste_art_direction_uses_medical_accuracy_rules(self):
+        profile = _taste_art_direction("Детская урология", "clinical")
+        self.assertIn("холод", profile["palette"])
+        self.assertIn("клиническая точность", profile["accuracy"])
 
 
 if __name__ == "__main__":

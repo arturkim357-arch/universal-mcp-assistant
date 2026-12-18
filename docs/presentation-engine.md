@@ -115,6 +115,15 @@ Use headers (1–7 values) and rows (1–10 rows). Each row must have exactly th
 
 image_url must be a publicly reachable HTTPS URL to an image. Local/private IP destinations and URLs containing credentials are rejected. When the existing generate_image tool is available and configured, Alice may create a small number of original visual assets for section and hero slides, then pass the returned URLs as image_url. Do not generate decorative images for every slide; keep data charts, tables and diagrams native/editable. Image embedding is optional; the renderer can build diagrams, charts and visual cards from native PowerPoint shapes alone.
 
+## Automatic quality pipeline
+
+Before export, `create_presentation` now runs two local, deterministic stages:
+
+1. **Taste-inspired art direction** selects a profile from the chosen presentation theme. It reinforces palette, visual-material and layout-rhythm rules; medical titles also receive an explicit anatomy/clinical-accuracy constraint. It does not call an external model or rewrite slide content.
+2. **Impeccable-inspired preflight** audits the slide JSON for structural and composition issues. Critical structural errors (for example, a chart without categories/series or a malformed table) stop export and return a concrete error. Warnings and suggestions are included in the successful tool response with a heuristic score.
+
+The preflight does not silently alter facts, numbers, references, or clinical wording. It is not a medical evidence audit and cannot replace opening the exported PPTX and visually checking every slide. Alice should resolve returned warnings and retry when needed.
+
 ## Content and design standards for Alice
 
 1. Clarify the audience, objective, level of detail, language, and requested slide count before planning the deck when those details materially affect the result.

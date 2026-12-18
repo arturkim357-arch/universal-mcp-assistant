@@ -612,6 +612,60 @@ def build_presentation(title, slides_data, design="auto", subtitle="", output_di
     return output_path, selected_design
 
 
+def _taste_art_direction(title: str, design: str) -> dict:
+    """Deterministic presentation art-direction profile; no external model/API call."""
+    profiles = {
+        "clinical": {
+            "palette": "светлая холодная медицинская основа, бирюзовый и холодно-синий акценты",
+            "visuals": "схематичные анатомические и клинические визуализации; точные подписи",
+            "rhythm": "чередование схем, сравнений, коротких тезисов и доказательных таблиц",
+        },
+        "medical_dark": {
+            "palette": "тёмная медицинская основа, бирюзовый и холодно-синий акценты",
+            "visuals": "контрастные схемы и клинические визуализации с точными подписями",
+            "rhythm": "чередование схем, сравнений, коротких тезисов и доказательных таблиц",
+        },
+        "academic": {
+            "palette": "спокойная академическая палитра с редакционной иерархией",
+            "visuals": "диаграммы, таблицы и источники вместо декоративных иллюстраций",
+            "rhythm": "чередование тезисов, методов, результатов и ограничений",
+        },
+        "tech": {
+            "palette": "технологичная контрастная палитра",
+            "visuals": "архитектурные схемы, интерфейсные фрагменты и структурированные данные",
+            "rhythm": "чередование архитектуры, кода, процессов и сравнений",
+        },
+    }
+    default = {
+        "palette": "ограниченная палитра с одним главным и одним вспомогательным акцентом",
+        "visuals": "визуальные материалы только там, где они объясняют содержание",
+        "rhythm": "чередование текстовых, диаграммных и сравнительных композиций",
+    }
+    profile = dict(profiles.get(design, default))
+    profile["principles"] = (
+        "один главный тезис на слайд; ясная типографическая иерархия; "
+        "без случайных градиентов, декоративного шума и повторяющихся карточек"
+    )
+    if any(word in (title or "").lower() for word in ("мед", "уролог", "анатом", "клинич")):
+        profile["accuracy"] = (
+            "анатомическая и клиническая точность важнее декора; "
+            "не добавлять неподтверждённые данные или анатомические детали"
+        )
+    return profile
+
+
+def _quality_preflight(slides_data: list[dict], design: str) -> dict:
+    """Run a local deterministic Impeccable-inspired structure audit before PPTX export."""
+    from impeccable_engine import audit_slides
+
+    report = audit_slides(slides_data, design)
+    errors = [item for item in report["findings"] if item["severity"] == "error"]
+    if errors:
+        details = " ".join(item["message"] for item in errors)
+        raise ValueError("Проверка качества остановила экспорт: " + details)
+    return report
+
+
 def _cleanup_old_files():
     cutoff = datetime.now(timezone.utc) - timedelta(days=7)
     try:
@@ -686,6 +740,14 @@ def register_presentation_tools(mcp):
         Алиасы тем: medical/healthcare -> clinical; research/scientific -> academic;
         programming/coding/software -> tech; corporate -> swiss; modern -> midnight.
 
+        Автоматический конвейер качества:
+        - Перед экспортом применяется локальная Taste-inspired арт-дирекция по выбранной теме.
+        - Перед экспортом выполняется Impeccable-inspired структурный аудит слайдов.
+        - Критические ошибки структуры (например, график без категорий/рядов или некорректная таблица)
+          останавливают экспорт с конкретным объяснением; предупреждения и рекомендации возвращаются
+          вместе со ссылкой на файл. Фактическое содержание автоматически не переписывается.
+        - Аудит эвристический: он не проверяет медицинскую достоверность и не заменяет просмотр PPTX.
+
         Рекомендации по качеству:
         - Для большой учебной лекции, мастер-класса или конференционного доклада обычно готовьте
           20–35 содержательных слайдов; для глубокого обзора или учебного модуля — 30–50.
@@ -719,19 +781,39 @@ def register_presentation_tools(mcp):
             slides_data = json.loads(slides_json)
             if isinstance(slides_data, dict):
                 slides_data = slides_data.get("slides")
+            selected_design = _pick_design(title, design)
+            quality_report = _quality_preflight(slides_data, selected_design)
+            art_direction = _taste_art_direction(title, selected_design)
             _cleanup_old_files()
             output_path, selected_design = build_presentation(
                 title=title,
                 slides_data=slides_data,
-                design=design,
+                design=selected_design,
                 subtitle=subtitle,
             )
             slide_count = len(slides_data) + 1
             url = f"{PUBLIC_BASE_URL}/download/{output_path.name}"
+            summary = quality_report["summary"]
+            findings = quality_report["findings"]
+            warnings = [item["message"] for item in findings if item["severity"] == "warning"]
+            suggestions = [item["message"] for item in findings if item["severity"] == "info"]
+            direction_text = (
+                f"АРТ-ДИРЕКЦИЯ: {art_direction['palette']}; {art_direction['visuals']}; "
+                f"{art_direction['rhythm']}. {art_direction['principles']}."
+            )
+            quality_text = (
+                f"Автопроверка структуры: {quality_report['score']}/100; "
+                f"ошибок {summary['errors']}, предупреждений {summary['warnings']}, "
+                f"замечаний {summary['suggestions']}."
+            )
+            notes = ""
+            if warnings or suggestions:
+                notes = " Замечания: " + " ".join((warnings + suggestions)[:8])
             return (
                 f"Презентация создана: {slide_count} слайдов (включая обложку), "
                 f"тема «{selected_design}». Формат PowerPoint 16:9. "
-                f"Текст, фигуры, таблицы и диаграммы редактируются. Скачать файл: {url}"
+                f"Текст, фигуры, таблицы и диаграммы редактируются. "
+                f"{direction_text} {quality_text}{notes} Скачать файл: {url}"
             )
         except json.JSONDecodeError:
             return "Не удалось прочитать slides_json. Передайте корректный JSON-массив."
