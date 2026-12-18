@@ -51,6 +51,10 @@ register_sms_bridge(mcp)
 # Temporary diagnostic: determine whether Alice AI passes image attachments to MCP.
 from image_input_probe import register_image_probe
 register_image_probe(mcp)
+
+# Reusable agent-skill discovery workflow.
+from find_skills_engine import register_skills_tools
+register_skills_tools(mcp)
 USER_AGENT = "UniversalMCPAssistant/0.1 (+https://github.com/arturkim357-arch/universal-mcp-assistant)"
 MAX_PAGE_BYTES = 1_000_000
 
