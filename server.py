@@ -56,6 +56,10 @@ register_image_probe(mcp)
 from find_skills_engine import register_skills_tools
 register_skills_tools(mcp)
 
+# Blackbird OSINT CLI adapter (upstream source is installed separately).
+from blackbird_mcp_adapter import register_blackbird_tools
+register_blackbird_tools(mcp)
+
 # Read-only connectors to official U.S. public healthcare data APIs.
 from healthcare_public_data_engine import register_healthcare_tools
 register_healthcare_tools(mcp)
