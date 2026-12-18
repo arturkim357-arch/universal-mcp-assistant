@@ -471,7 +471,10 @@ def _render_content_slide(prs, item, number, palette):
         _heading(slide, title, kicker, palette)
         cells = item.get("columns", [])
         if not cells:
-            cells = [{"title": f"КЛЮЧ {i+1}", "text": v} for i, v in enumerate(item.get("bullets", [])[:6])]
+            bullets_for_cells = item.get("bullets", [])
+            if len(bullets_for_cells) > 6:
+                raise ValueError(f"Слайд {number}: карточная композиция поддерживает максимум 6 блоков; не удаляйте пункты, разделите материал.")
+            cells = [{"title": f"КЛЮЧ {i+1}", "text": v} for i, v in enumerate(bullets_for_cells)]
         if not cells:
             raise ValueError(f"Слайд {number}: для композиции {kind} нужны columns или bullets.")
         if len(cells) > 6:
@@ -588,7 +591,9 @@ def _render_content_slide(prs, item, number, palette):
             _add_text(slide, str(item["author"]), 1.62, 5.15, 9.7, .45, 13, palette["muted"])
     elif kind == "stats":
         _heading(slide, title or "Ключевые показатели", kicker, palette)
-        stats = item.get("stats", [])[:4]
+        stats = item.get("stats", [])
+        if len(stats) > 4:
+            raise ValueError(f"Слайд {number}: для stats максимум 4 показателя. Разделите их на несколько слайдов.")
         if stats:
             gap = .25
             card_w = (11.9 - gap * (len(stats) - 1)) / len(stats)
@@ -652,7 +657,9 @@ def _render_content_slide(prs, item, number, palette):
     elif kind == "references":
         _heading(slide, title or "Источники", kicker, palette)
         references = item.get("references", item.get("bullets", []))
-        _add_bullets(slide, references[:9], palette, .9, 1.9, 11.3, 4.65, 13)
+        if len(references) > 9:
+            raise ValueError(f"Слайд {number}: максимум 9 источников на одном слайде. Разделите библиографию на несколько страниц.")
+        _add_bullets(slide, references, palette, .9, 1.9, 11.3, 4.65, 13)
     elif kind == "closing":
         takeaways = item.get("takeaways") or item.get("key_points") or item.get("bullets") or []
         if not takeaways:
@@ -757,6 +764,7 @@ def _validate_exported_presentation(output_path, slides_data):
     notes_verified = 0
     text_shapes_checked = 0
     for slide_index, slide in enumerate(deck.slides, 1):
+        text_boxes = []
         for shape in slide.shapes:
             if shape.left < 0 or shape.top < 0 or shape.left + shape.width > width + 1000 or shape.top + shape.height > height + 1000:
                 geometry_issues.append(f"слайд {slide_index}: объект выходит за границы холста")
@@ -766,6 +774,20 @@ def _validate_exported_presentation(output_path, slides_data):
                     text_shapes_checked += 1
                     if shape.width <= 0 or shape.height <= 0:
                         geometry_issues.append(f"слайд {slide_index}: текстовый блок имеет нулевой размер")
+                    text_boxes.append((shape.left, shape.top, shape.left + shape.width,
+                                       shape.top + shape.height, text[:90].replace("\\n", " ")))
+        for first in range(len(text_boxes)):
+            for second in range(first + 1, len(text_boxes)):
+                a, b = text_boxes[first], text_boxes[second]
+                overlap_w = max(0, min(a[2], b[2]) - max(a[0], b[0]))
+                overlap_h = max(0, min(a[3], b[3]) - max(a[1], b[1]))
+                if overlap_w and overlap_h:
+                    overlap_area = overlap_w * overlap_h
+                    smaller_area = min((a[2]-a[0])*(a[3]-a[1]), (b[2]-b[0])*(b[3]-b[1]))
+                    if smaller_area and overlap_area / smaller_area > 0.08:
+                        geometry_issues.append(
+                            f"слайд {slide_index}: пересекаются текстовые блоки «{a[4]}» / «{b[4]}»"
+                        )
 
         if slide_index > 1:
             source_item = slides_data[slide_index - 2]
@@ -785,6 +807,7 @@ def _validate_exported_presentation(output_path, slides_data):
         "text_shapes_checked": text_shapes_checked,
         "speaker_notes_verified": notes_verified,
         "geometry": "passed",
+        "text_overlap": "passed",
         "package_reopen": "passed",
     }
 
@@ -1093,7 +1116,7 @@ def register_presentation_tools(mcp):
 
         slides_json — JSON-массив с объектами слайдов. Один объект = один содержательный слайд.
         Поддерживаемые поля:
-        heading, type, kicker, subtitle, bullets, columns:[{title,text}], steps,
+        heading, type, kicker, subtitle, bullets, takeaways/key_points, columns:[{title,text}], steps,
         left_title, right_title, left, right, quote, author, stats:[{value,label}],
         value, label, image_url, chart:{chart_type,categories,series:[{name,values}],show_values,caption},
         headers, rows, quadrants:[{title,text} x4], references, source/sources, notes/speaker_notes.
@@ -1110,12 +1133,15 @@ def register_presentation_tools(mcp):
         programming/coding/software -> tech; corporate -> swiss; modern -> midnight.
 
         Автоматический конвейер качества:
-        - Перед экспортом применяется локальная Taste-inspired арт-дирекция по выбранной теме.
-        - Перед экспортом выполняется Impeccable-inspired структурный аудит слайдов.
-        - Критические ошибки структуры (например, график без категорий/рядов или некорректная таблица)
-          останавливают экспорт с конкретным объяснением; предупреждения и рекомендации возвращаются
-          вместе со ссылкой на файл. Фактическое содержание автоматически не переписывается.
-        - Аудит эвристический: он не проверяет медицинскую достоверность и не заменяет просмотр PPTX.
+        - Перед экспортом применяется Taste-inspired арт-дирекция и Impeccable-inspired аудит.
+        - Макеты адаптируются по длине текста: длинные процессные шаги автоматически перестраиваются
+          в широкую двухколоночную схему, а 4–6 карточек — в сетку. Слова не разрываются ради вмещения.
+        - Пустое заключение автоматически заполняется короткими выводами из заметок докладчика.
+        - Явно переданные DOI проверяются по Crossref; при успешной проверке добавляется отдельный
+          слайд с каноническими библиографическими метаданными. Ошибка DOI/несовпадение автора или года
+          блокирует экспорт. Источники без стабильного идентификатора отмечаются как непроверенные.
+        - После экспорта PPTX повторно открывается; проверяются геометрия, заметки и пересечения
+          текстовых блоков. Это не заменяет медицинскую проверку содержания и рендер в PowerPoint.
 
         Рекомендации по качеству:
         - Для большой учебной лекции, мастер-класса или конференционного доклада обычно готовьте
@@ -1129,9 +1155,10 @@ def register_presentation_tools(mcp):
         - Используйте chart для реальных числовых рядов, table для сопоставления данных,
           timeline/process/diagram для последовательностей. Не придумывайте статистику.
         - Для медицинских презентаций проверяйте клинические утверждения, даты рекомендаций,
-          дозировки и статистику по первичным источникам/актуальным руководствам. Указывайте
-          источник и год в source/sources; добавляйте отдельный references-слайд.
-          Не передавайте персональные данные пациентов.
+          дозировки и статистику по прочитанным первичным источникам и актуальным руководствам.
+          Передавайте DOI в source/sources/references либо официальную ссылку. DOI проверяется
+          автоматически по Crossref, но это подтверждает только библиографическую запись, не
+          медицинскую истинность тезиса. Добавляйте полные ссылки и не передавайте данные пациентов.
         - Для программирования сверяйте API и синтаксис с актуальной документацией; код
           размещайте короткими фрагментами, а архитектуру показывайте схемами.
         - Добавляйте notes для заметок докладчика. Это попадёт в область заметок PowerPoint.
@@ -1150,6 +1177,9 @@ def register_presentation_tools(mcp):
             slides_data = json.loads(slides_json)
             if isinstance(slides_data, dict):
                 slides_data = slides_data.get("slides")
+            if not isinstance(slides_data, list) or not slides_data:
+                return "Передайте непустой массив слайдов."
+            reference_report = _verify_slide_references(slides_data)
             selected_design = _pick_design(title, design)
             quality_report = _quality_preflight(slides_data, selected_design)
             art_direction = _taste_art_direction(title, selected_design)
@@ -1175,18 +1205,24 @@ def register_presentation_tools(mcp):
                 f"Автопроверка структуры: {quality_report['score']}/100; "
                 f"ошибок {summary['errors']}, предупреждений {summary['warnings']}, "
                 f"замечаний {summary['suggestions']}. "
-                f"Проверка экспортированного PPTX: повторное открытие, геометрия и сохранность заметок пройдены; "
-                f"проверено текстовых объектов: {export_report['text_shapes_checked']}, "
-                f"заметок: {export_report['speaker_notes_verified']}."
+                f"Проверка экспортированного PPTX: открытие, геометрия, пересечения текстовых блоков "
+                f"и заметки пройдены; текстовых объектов {export_report['text_shapes_checked']}, "
+                f"заметок {export_report['speaker_notes_verified']}. "
+                f"DOI проверено Crossref: {reference_report['doi_checked']}."
             )
             notes = ""
             if warnings or suggestions:
                 notes = " Замечания: " + " ".join((warnings + suggestions)[:8])
+            if reference_report["sources_without_stable_identifier"]:
+                missing_count = len(reference_report["sources_without_stable_identifier"])
+                notes += f" Не удалось автоматически проверить {missing_count} ссылок без DOI/PMID/официального URL; добавьте устойчивые идентификаторы."
             return (
                 f"Презентация создана: {slide_count} слайдов (включая обложку), "
                 f"тема «{selected_design}». Формат PowerPoint 16:9. "
                 f"Текст, фигуры, таблицы и диаграммы редактируются. "
-                f"{direction_text} {quality_text}{notes} Скачать файл: {url}"
+                f"{direction_text} {quality_text}{notes} "
+                f"Библиографическая оговорка: Crossref подтверждает DOI и метаданные, но не содержание медицинских тезисов. "
+                f"Скачать файл: {url}"
             )
         except json.JSONDecodeError:
             return "Не удалось прочитать slides_json. Передайте корректный JSON-массив."
