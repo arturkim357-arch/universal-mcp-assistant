@@ -21,6 +21,22 @@ MCP server for Alice AI's "Действуй!" mode and other MCP clients.
 - Source reading and research workspace tools.
 - PubMed/DOI identity checks, evidence audits and numeric-data audits.
 
+### Healthcare Public Data (MCP-native)
+
+Read-only connectors to official U.S. public healthcare APIs; this is not the original OpenAI Healthcare Public Data plugin.
+
+- `healthcare_pubmed_search`: PubMed / NCBI E-utilities.
+- `healthcare_trials_search`: ClinicalTrials.gov API v2.
+- `healthcare_drug_lookup`: RxNorm and DailyMed.
+- `healthcare_fda_search`: openFDA drug labels or adverse-event reports.
+- `healthcare_cms_coverage_search`: CMS Medicare Coverage Database NCD report.
+- `healthcare_cms_open_data_search`: CMS public data catalog.
+- `healthcare_care_compare_search`: CMS Provider Data Catalog used for Medicare Care Compare.
+- `healthcare_npi_lookup`: NPPES NPI Registry API 2.1.
+- `healthcare_public_data_guide`: source directory and usage limitations.
+
+All connectors call public APIs directly using the existing `requests` dependency; no new API keys or paid services are required. Results include source identifiers/URLs where available. CMS/NPI/Care Compare information describes the U.S. system and must not be presented as Russian regulation or clinical guidance. A registry record, safety report, trial registration or search hit is not proof of efficacy, causality, licensing or quality. Never submit patient names, dates of birth, record numbers or other identifiable patient information. This integration does not access EHRs or private patient records.
+
 ### Presentations
 - `list_presentation_designs`: lists visual themes and slide compositions.
 - `create_presentation`: creates editable 16:9 PowerPoint files with up to 60 content slides plus a cover.

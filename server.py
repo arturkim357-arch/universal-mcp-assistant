@@ -55,6 +55,10 @@ register_image_probe(mcp)
 # Reusable agent-skill discovery workflow.
 from find_skills_engine import register_skills_tools
 register_skills_tools(mcp)
+
+# Read-only connectors to official U.S. public healthcare data APIs.
+from healthcare_public_data_engine import register_healthcare_tools
+register_healthcare_tools(mcp)
 USER_AGENT = "UniversalMCPAssistant/0.1 (+https://github.com/arturkim357-arch/universal-mcp-assistant)"
 MAX_PAGE_BYTES = 1_000_000
 
