@@ -106,3 +106,11 @@ After deployment:
 - Render Free services can sleep when idle.
 - Successful deployment does not by itself guarantee acceptance by Alice; test the MCP endpoint in Alice's plugin form.
 - Not a medical device or clinical decision-support system.
+
+### Independent Public OSINT
+
+- `osint_public_username_search`: searches public search-engine-indexed pages for a username, including selected platform domains.
+- `osint_public_email_search`: searches exact public indexed mentions of an email address; it does not test mailbox access or credentials.
+- `public_osint_guide`: explains coverage and limitations.
+
+This is an independent, limited public-web search implementation, not a clone or replacement with equivalent coverage to Blackbird. It uses the existing DuckDuckGo Search dependency, does not bundle third-party OSINT source code, and does not access private accounts or bypass authentication. Results are leads, not identity verification.
