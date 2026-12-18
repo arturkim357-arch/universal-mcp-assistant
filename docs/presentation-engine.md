@@ -124,6 +124,8 @@ Before export, `create_presentation` now runs two local, deterministic stages:
 
 The preflight does not silently alter facts, numbers, references, or clinical wording. It is not a medical evidence audit and cannot replace opening the exported PPTX and visually checking every slide. Alice should resolve returned warnings and retry when needed.
 
+After rendering, the generator performs a separate export-integrity check: it reopens the PPTX package, verifies the expected slide count and that shapes stay within the slide canvas, and confirms that requested speaker notes were actually saved. Text boxes use conservative pre-fit sizing with a readable minimum; if the text cannot fit at that minimum, export stops with an explicit instruction to shorten the copy or enlarge the block instead of silently shrinking it to unreadable text. Chart values containing NaN or infinity are rejected. This automated geometry check does not calculate exact font glyph layout in PowerPoint and is not a substitute for opening the deck in presentation mode.
+
 ## Content and design standards for Alice
 
 1. Clarify the audience, objective, level of detail, language, and requested slide count before planning the deck when those details materially affect the result.
