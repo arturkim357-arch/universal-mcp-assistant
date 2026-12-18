@@ -839,8 +839,10 @@ def _validate_exported_presentation(output_path, slides_data):
                         ]
                         cell_margin = max(cell_margins or [0]) / 914400
                         try:
+                            cell_width = shape.table.columns[column_index].width
+                            cell_height = row.height
                             _fit_font_size(
-                                cell_text, cell.width / 914400, cell.height / 914400,
+                                cell_text, cell_width / 914400, cell_height / 914400,
                                 cell_font_size, cell_margin,
                             )
                         except ValueError:
