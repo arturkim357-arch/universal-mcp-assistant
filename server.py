@@ -212,6 +212,11 @@ register_presentation_tools(mcp)
 from impeccable_engine import register_impeccable_tools
 register_impeccable_tools(mcp)
 
+# Taste-inspired art direction and Animate-inspired motion planning.
+from taste_animate_engine import register_taste_tools, register_animate_tools
+register_taste_tools(mcp)
+register_animate_tools(mcp)
+
 
 IMAGES_DIR = Path("/tmp/universal-mcp-images")
 IMAGES_DIR.mkdir(parents=True, exist_ok=True)
