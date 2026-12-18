@@ -1142,9 +1142,9 @@ def _verify_slide_references(slides_data):
 
 def _is_medical_topic(title, slides_data, design="auto"):
     medical_terms = re.compile(
-        r"медицин|клинич|педиатр|уролог|андролог|мочев|почек|почечн| "
-        r"невроген|детрузор|мочеиспуск|недержан|рефлюкс|гидронефроз| "
-        r"диагностик|лечени|пациент|заболеван|анатом|medical|clinical| "
+        r"медицин|клинич|педиатр|уролог|андролог|мочев|почек|почечн|"
+        r"невроген|детрузор|мочеиспуск|недержан|рефлюкс|гидронефроз|"
+        r"диагностик|лечени|пациент|заболеван|анатом|medical|clinical|"
         r"pediatric|paediatric|urolog|neurogenic|bladder|kidney|renal|patient|treatment|diagnos",
         re.I,
     )
