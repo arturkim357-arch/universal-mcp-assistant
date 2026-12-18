@@ -208,6 +208,10 @@ def extract_key_points(text: str, max_points: int = 7) -> str:
 from presentation_engine import register_presentation_tools
 register_presentation_tools(mcp)
 
+# Impeccable-inspired design review and quality tools.
+from impeccable_engine import register_impeccable_tools
+register_impeccable_tools(mcp)
+
 
 IMAGES_DIR = Path("/tmp/universal-mcp-images")
 IMAGES_DIR.mkdir(parents=True, exist_ok=True)
