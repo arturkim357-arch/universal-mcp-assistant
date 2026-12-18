@@ -14,7 +14,7 @@ import uuid
 from datetime import datetime, timezone, timedelta
 from io import BytesIO
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import urlparse, quote
 
 
 PRESENTATIONS_DIR = Path("/tmp/universal-mcp-presentations")
@@ -841,6 +841,198 @@ def _quality_preflight(slides_data: list[dict], design: str) -> dict:
         details = " ".join(item["message"] for item in errors)
         raise ValueError("Проверка качества остановила экспорт: " + details)
     return report
+
+
+_DOI_PATTERN = re.compile(r"\b10\.\d{4,9}/[^\s<>\"'\]\}]+", re.I)
+
+
+def _source_strings(slides_data):
+    values = []
+    for slide in slides_data:
+        if not isinstance(slide, dict):
+            continue
+        for field in ("source", "sources", "references"):
+            value = slide.get(field)
+            if isinstance(value, str) and value.strip():
+                values.append(value.strip())
+            elif isinstance(value, list):
+                values.extend(str(entry).strip() for entry in value if str(entry).strip())
+    return list(dict.fromkeys(values))
+
+
+def _crossref_work(doi):
+    """Resolve one exact DOI against Crossref and return canonical metadata."""
+    import requests
+
+    url = "https://api.crossref.org/works/" + quote(doi, safe="/()")
+    try:
+        response = requests.get(
+            url,
+            headers={"User-Agent": "UniversalMCPAssistant/1.0", "Accept": "application/json"},
+            timeout=12,
+        )
+    except requests.RequestException as exc:
+        raise RuntimeError(
+            f"Crossref не ответил при проверке DOI {doi}: {type(exc).__name__}. "
+            "Экспорт остановлен, чтобы не выдавать непроверенную библиографию."
+        ) from exc
+    if response.status_code == 404:
+        raise ValueError(f"DOI {doi} не найден в Crossref. Удалите или замените эту ссылку.")
+    try:
+        response.raise_for_status()
+        payload = response.json()
+    except Exception as exc:
+        raise RuntimeError(f"Не удалось прочитать метаданные Crossref для DOI {doi}.") from exc
+    item = (payload.get("message") or {})
+    canonical_doi = str(item.get("DOI", "")).strip().lower()
+    if canonical_doi != doi.lower():
+        raise ValueError(
+            f"Crossref вернул другой DOI для {doi}: {canonical_doi or 'не указан'}. "
+            "Экспорт остановлен."
+        )
+    title = (item.get("title") or [""])[0].strip()
+    if not title:
+        raise ValueError(f"Crossref не вернул название публикации для DOI {doi}.")
+    authors = item.get("author") or []
+    family_names = [str(author.get("family", "")).strip() for author in authors if author.get("family")]
+    for key in ("published-online", "published-print", "published", "issued", "created"):
+        parts = (item.get(key) or {}).get("date-parts") or []
+        if parts and parts[0]:
+            year = int(parts[0][0])
+            break
+    else:
+        year = None
+    containers = item.get("container-title") or []
+    journal = str(containers[0]).strip() if containers else ""
+    return {
+        "doi": doi,
+        "title": title,
+        "authors": authors,
+        "family_names": family_names,
+        "journal": journal,
+        "year": year,
+        "type": item.get("type", ""),
+        "url": item.get("URL", f"https://doi.org/{doi}"),
+    }
+
+
+def _format_crossref_reference(metadata):
+    authors = metadata["authors"]
+    formatted_authors = []
+    for author in authors[:3]:
+        family = str(author.get("family", "")).strip()
+        given = str(author.get("given", "")).strip()
+        initials = "".join(part[0] + "." for part in given.split() if part)
+        name = " ".join(part for part in (family, initials) if part)
+        if name:
+            formatted_authors.append(name)
+    author_text = ", ".join(formatted_authors)
+    if len(authors) > 3:
+        author_text += ", et al."
+    if not author_text:
+        author_text = "Авторский состав по Crossref"
+    parts = [author_text, metadata["title"]]
+    if metadata["journal"]:
+        parts.append(metadata["journal"])
+    if metadata["year"]:
+        parts.append(str(metadata["year"]))
+    parts.append("https://doi.org/" + metadata["doi"])
+    return ". ".join(parts)
+
+
+def _verify_slide_references(slides_data):
+    """Verify every explicit DOI and enrich the deck with canonical Crossref references."""
+    source_values = _source_strings(slides_data)
+    doi_sources = {}
+    unverified_sources = []
+    for value in source_values:
+        matches = []
+        for match in _DOI_PATTERN.findall(value):
+            doi = match.rstrip(".,;:!?)]}")
+            if doi:
+                matches.append(doi)
+        if matches:
+            for doi in matches:
+                doi_sources.setdefault(doi.lower(), []).append(value)
+        elif not re.search(r"(?:https?://|\\bPMID\\s*[:#]?\\s*\\d+)", value, re.I):
+            unverified_sources.append(value)
+
+    verified = []
+    for doi, citations in doi_sources.items():
+        metadata = _crossref_work(doi)
+        # When a citation explicitly says "Surname et al." / "Surname и др.",
+        # compare the named first author with Crossref rather than trusting the text.
+        for citation in citations:
+            prefix = re.split(r"\\bet\\s+al\\.?|и\\s+др\\.?", citation, maxsplit=1, flags=re.I)[0]
+            prefix = re.sub(r"^\\s*Источник\\s*:\\s*", "", prefix, flags=re.I).strip()
+            first_token = re.match(r"([A-Za-zА-ЯЁ][A-Za-zА-ЯЁ'’-]+)", prefix)
+            if first_token and re.search(r"(?:et\\s+al\\.?|и\\s+др\\.?)", citation, re.I):
+                claimed = first_token.group(1).lower()
+                actual = [name.lower() for name in metadata["family_names"]]
+                if actual and claimed not in actual:
+                    raise ValueError(
+                        f"Библиографическое несоответствие: DOI {doi} разрешается в публикацию "
+                        f"с первым автором {metadata['family_names'][0]}, а в слайде указан {first_token.group(1)}. "
+                        "Исправьте источник до экспорта."
+                    )
+            years = [int(value) for value in re.findall(r"\\b(?:19|20)\\d{2}\\b", citation)]
+            if years and metadata["year"] and any(abs(year - metadata["year"]) > 1 for year in years):
+                raise ValueError(
+                    f"Библиографическое несоответствие: DOI {doi} имеет год {metadata['year']} по Crossref, "
+                    f"а в ссылке указан {', '.join(map(str, years))}. Исправьте год до экспорта."
+                )
+        verified.append({
+            "doi": doi,
+            "title": metadata["title"],
+            "year": metadata["year"],
+            "journal": metadata["journal"],
+            "reference": _format_crossref_reference(metadata),
+            "provider": "Crossref",
+        })
+
+    if verified:
+        reference_texts = [entry["reference"] for entry in verified]
+        existing = next(
+            (slide for slide in reversed(slides_data)
+             if str(slide.get("type", "")).lower() == "references"),
+            None,
+        )
+        if existing is not None:
+            current = existing.get("references", existing.get("bullets", []))
+            if not isinstance(current, list):
+                current = [str(current)]
+            merged = list(dict.fromkeys([str(value) for value in current] + reference_texts))
+            existing["references"] = merged[:9]
+            remaining = merged[9:]
+        else:
+            remaining = reference_texts
+        while remaining:
+            if len(slides_data) >= MAX_SLIDES:
+                raise ValueError(
+                    "Для автоматически добавляемой библиографии нет места: достигнут лимит содержательных слайдов."
+                )
+            chunk, remaining = remaining[:9], remaining[9:]
+            slides_data.append({
+                "type": "references",
+                "heading": "Проверенные библиографические источники",
+                "references": chunk,
+                "notes": (
+                    "Библиографические метаданные DOI сверены с Crossref. "
+                    "Разрешение DOI подтверждает запись и её метаданные, но не доказывает, "
+                    "что каждый клинический тезис слайда подтверждён полным текстом публикации."
+                ),
+            })
+
+    unique_unverified = list(dict.fromkeys(unverified_sources))
+    return {
+        "doi_checked": len(verified),
+        "verified": verified,
+        "sources_without_stable_identifier": unique_unverified[:20],
+        "note": (
+            "Crossref проверяет разрешение DOI и библиографические метаданные. "
+            "Он не проверяет достоверность медицинских тезисов и соответствие каждого тезиса содержанию статьи."
+        ),
+    }
 
 
 def _cleanup_old_files():
