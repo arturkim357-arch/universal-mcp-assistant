@@ -502,8 +502,11 @@ def _render_content_slide(prs, item, number, palette):
             _rect(slide, x + .22, y + .22, .55, .06,
                   palette["accent"] if j % 2 == 0 else palette["accent2"])
             title_h = .40 if one_row else .32
-            body_y = y + (.92 if one_row else .66)
-            body_h = card_h - (1.12 if one_row else .78)
+            # Keep a visible vertical gutter between the title and description.
+            # With 4–6 cards the compact 2-row grid previously overlapped these
+            # text frames by 0.04 in, which the export QA correctly rejected.
+            body_y = y + (.92 if one_row else .78)
+            body_h = card_h - (1.12 if one_row else .96)
             _add_text(slide, str(cell.get("title", "")), x + .22, y + .38,
                       card_w - .44, title_h, 15 if one_row else 13,
                       palette["text"], True)

@@ -93,6 +93,30 @@ class PresentationEngineSmokeTests(unittest.TestCase):
         self.assertEqual(report["geometry"], "passed")
         self.assertEqual(report["package_reopen"], "passed")
 
+    def test_four_to_six_card_grids_have_no_text_overlap(self):
+        for count in (4, 5, 6):
+            with self.subTest(card_count=count):
+                slides = [{
+                    "heading": f"Клинические проявления: {count} групп",
+                    "type": "cards",
+                    "columns": [
+                        {
+                            "title": f"Группа {index + 1}",
+                            "text": "Короткое пояснение клинической особенности и её значения для диагностики."
+                        }
+                        for index in range(count)
+                    ],
+                    "notes": f"Проверка сетки из {count} карточек.",
+                }]
+                with tempfile.TemporaryDirectory() as directory:
+                    output, _ = build_presentation(
+                        "Card overlap regression", slides,
+                        design="clinical", output_dir=directory
+                    )
+                    report = _validate_exported_presentation(output, slides)
+                self.assertEqual(report["text_overlap"], "passed")
+                self.assertEqual(report["text_fit_estimate"], "passed")
+
     def test_long_six_step_algorithm_uses_wide_grid_without_word_splitting(self):
         slides = [{
             "heading": "Диагностический алгоритм",
