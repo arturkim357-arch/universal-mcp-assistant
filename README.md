@@ -109,8 +109,11 @@ After deployment:
 
 ### Independent Public OSINT
 
-- `osint_public_username_search`: searches public search-engine-indexed pages for a username, including selected platform domains.
-- `osint_public_email_search`: searches exact public indexed mentions of an email address; it does not test mailbox access or credentials.
-- `public_osint_guide`: explains coverage and limitations.
+- `osint_public_username_search`: searches public search-engine-indexed pages for usernames across selected platforms.
+- `osint_public_email_search` and `osint_public_phone_search`: search exact public web mentions only.
+- `osint_domain_recon`: passive DNS, RDAP, Certificate Transparency and public HTTP security headers.
+- `osint_domain_public_artifacts`: certificate-derived hostnames and historical public URLs from Wayback CDX.
+- `osint_domain_security_files`: reads public `security.txt` and `robots.txt`.
+- `public_osint_guide`: sources, limits and safe-use guidance.
 
-This is an independent, limited public-web search implementation, not a clone or replacement with equivalent coverage to Blackbird. It uses the existing DuckDuckGo Search dependency, does not bundle third-party OSINT source code, and does not access private accounts or bypass authentication. Results are leads, not identity verification.
+This is an independent passive public-source implementation, not a feature-equivalent Blackbird clone. It does not bundle third-party OSINT source code, access private accounts, bypass authentication, extract credentials, exploit vulnerabilities or scan ports. Results are leads, not identity verification. Domain checks reject local and non-public IP destinations.
