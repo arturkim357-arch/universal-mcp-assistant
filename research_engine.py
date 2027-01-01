@@ -5,6 +5,7 @@ model is responsible for planning follow-up queries, reading sources, comparing
 evidence, and writing the final synthesis; tool results never constitute a
 verified conclusion by themselves.
 """
+from concurrent.futures import ThreadPoolExecutor
 import ipaddress
 import json
 import socket
@@ -16,6 +17,7 @@ from ddgs import DDGS
 
 UA = "UniversalMCPAssistant-DeepResearch/1.0"
 TIMEOUT = 18
+_SEARCH_POOL = ThreadPoolExecutor(max_workers=4, thread_name_prefix="research")
 MAX_BYTES = 1_000_000
 
 
@@ -82,9 +84,9 @@ def register_research_tools(mcp):
         limit = max(1, min(int(max_results_per_source), 8))
         result = {"query": topic, "sources": {}, "warnings": []}
 
-        try:
-            rows = DDGS().text(topic, max_results=limit)
-            result["sources"]["web"] = [
+        def web():
+            rows = DDGS(timeout=TIMEOUT).text(topic, max_results=limit)
+            return [
                 {
                     "title": item.get("title", ""),
                     "url": item.get("href", ""),
@@ -93,11 +95,8 @@ def register_research_tools(mcp):
                 }
                 for item in rows
             ]
-        except Exception as exc:
-            result["sources"]["web"] = []
-            result["warnings"].append("Общий веб-поиск: " + type(exc).__name__)
 
-        try:
+        def openalex():
             data = _get_json(
                 "https://api.openalex.org/works",
                 {"search": topic, "per-page": limit,
@@ -122,12 +121,9 @@ def register_research_tools(mcp):
                     "abstract": _abstract_from_openalex(item.get("abstract_inverted_index"))[:5000],
                     "provider": "OpenAlex",
                 })
-            result["sources"]["openalex"] = works
-        except Exception as exc:
-            result["sources"]["openalex"] = []
-            result["warnings"].append("OpenAlex: " + type(exc).__name__)
+            return works
 
-        try:
+        def crossref():
             data = _get_json(
                 "https://api.crossref.org/works",
                 {"query": topic, "rows": limit,
@@ -151,12 +147,9 @@ def register_research_tools(mcp):
                     "type": item.get("type", ""),
                     "provider": "Crossref",
                 })
-            result["sources"]["crossref"] = works
-        except Exception as exc:
-            result["sources"]["crossref"] = []
-            result["warnings"].append("Crossref: " + type(exc).__name__)
+            return works
 
-        try:
+        def europe_pmc():
             data = _get_json(
                 "https://www.ebi.ac.uk/europepmc/webservices/rest/search",
                 {"query": topic, "format": "json", "pageSize": limit,
@@ -191,10 +184,21 @@ def register_research_tools(mcp):
                     "abstract": item.get("abstractText", "")[:5000],
                     "provider": "Europe PMC",
                 })
-            result["sources"]["europe_pmc"] = works
-        except Exception as exc:
-            result["sources"]["europe_pmc"] = []
-            result["warnings"].append("Europe PMC: " + type(exc).__name__)
+            return works
+
+        sources = (
+            ("web", "Общий веб-поиск", web),
+            ("openalex", "OpenAlex", openalex),
+            ("crossref", "Crossref", crossref),
+            ("europe_pmc", "Europe PMC", europe_pmc),
+        )
+        pending = [(name, label, _SEARCH_POOL.submit(fetch)) for name, label, fetch in sources]
+        for name, label, future in pending:
+            try:
+                result["sources"][name] = future.result()
+            except Exception as exc:
+                result["sources"][name] = []
+                result["warnings"].append(f"{label}: {type(exc).__name__}")
 
         counts = {name: len(items) for name, items in result["sources"].items()}
         result["result_counts"] = counts
