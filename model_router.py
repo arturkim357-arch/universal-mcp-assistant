@@ -5,6 +5,7 @@ Explicit OpenRouter model IDs are accepted only when the catalog reports
 zero prompt and completion prices (or the ID ends in :free).
 Groq and Gemini are optional free-tier fallbacks; provider quotas/terms apply.
 """
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 import time
@@ -13,6 +14,7 @@ from urllib.parse import quote
 import requests
 
 TIMEOUT = 90
+_COMPARE_POOL = ThreadPoolExecutor(max_workers=3, thread_name_prefix="compare")
 MAX_PROMPT_CHARS = 30000
 MAX_SYSTEM_CHARS = 8000
 MAX_OUTPUT_TOKENS = 4096
@@ -293,12 +295,15 @@ def register_model_router_tools(mcp):
             selected = list(dict.fromkeys(x.strip().lower() for x in (providers or "").split(",") if x.strip()))
             if not 2 <= len(selected) <= 3 or any(x not in PROVIDERS for x in selected):
                 return "Укажите два или три провайдера: openrouter, groq, gemini; либо передайте 2–3 бесплатные модели в models."
-            for name in selected:
+
+            def query_provider(name):
                 try:
                     result = _call_provider(name, prompt, system_instruction[:MAX_SYSTEM_CHARS], None,
                                             max(64, min(int(max_output_tokens), MAX_OUTPUT_TOKENS)), 0.2)
-                    results.append({"status": "ok", **result})
+                    return {"status": "ok", **result}
                 except Exception as exc:
-                    results.append({"status": "error", "provider": name, "error": f"{type(exc).__name__}: {str(exc)[:400]}"})
+                    return {"status": "error", "provider": name, "error": f"{type(exc).__name__}: {str(exc)[:400]}"}
+
+            results = list(_COMPARE_POOL.map(query_provider, selected))
         return json.dumps({"results": results, "cost_policy": "OpenRouter models are checked for $0 pricing; external provider free-tier limits apply."},
                           ensure_ascii=False, indent=2)
