@@ -16,6 +16,14 @@ from mcp.server.transport_security import TransportSecuritySettings
 # Alice's direct custom MCP plugin currently expects legacy SSE at /sse.
 mcp = FastMCP(
     "Universal MCP Assistant",
+    instructions=(
+        "Выполняй команду сразу, если данных достаточно. Отвечай кратко, если не запрошены детали. "
+        "Для простой задачи выбирай минимально достаточный инструмент. "
+        "Не запрашивай повторно уже полученные сведения и не дублируй вызовы. "
+        "Независимые операции чтения выполняй параллельно, если клиент это поддерживает. "
+        "Сравнивай модели только по запросу. Сохраняй проверку фактов, особенно медицинских, "
+        "и необходимые подтверждения действий. Сообщай об успехе только после проверки результата."
+    ),
     streamable_http_path="/sse",
     transport_security=TransportSecuritySettings(
         enable_dns_rebinding_protection=True,

@@ -61,10 +61,10 @@ def _ensure_branch(token, repo):
 
 
 def _read_memory(token, repo):
-    _ensure_branch(token, repo)
     url = f"{API}/repos/{repo}/contents/{quote(MEMORY_PATH, safe='/')}?ref={MEMORY_BRANCH}"
     response = requests.get(url, headers=_headers(token), timeout=20)
     if response.status_code == 404:
+        _ensure_branch(token, repo)
         return {"version": 1, "updated_at": None, "preferences": [], "lessons": []}, None
     if response.status_code >= 400:
         raise RuntimeError(f"Не удалось прочитать память: HTTP {response.status_code}")
@@ -89,7 +89,7 @@ def _write_memory(token, repo, memory, sha):
 def register_learning_tools(mcp):
     @mcp.tool()
     def get_learning_profile() -> str:
-        """Показывает накопленные предпочтения и уроки Алисы по дизайну и менеджменту."""
+        """Показывает накопленные предпочтения и уроки Алисы по общим задачам, дизайну и менеджменту."""
         try:
             token, repo = _config()
             memory, _ = _read_memory(token, repo)
